@@ -135,6 +135,7 @@ lint.flake8-type-checking.strict = true
 lint.isort.known-first-party = [ "hv_anndata" ]
 lint.isort.required-imports = [ "from __future__ import annotations" ]
 lint.pylint.allow-dunder-method-names = [ "__panel__" ]
+lint.pylint.extend-allow-magic-values = [ 2 ]
 lint.pylint.max-args = 8
 lint.pylint.max-positional-args = 4
 lint.pydoclint.ignore-one-line-docstrings = true

@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from typing import Any, Literal
 
-    from numpy.typing import ArrayLike
+    from numpy.typing import ArrayLike, NDArray
 
     from hv_anndata._ref import AdDim
 
@@ -425,3 +425,39 @@ def test_gridded_ax(
 
     assert values.shape == (adata.shape[::-1] if transposed else adata.shape)
     npt.assert_equal(values, np.transpose(expected) if transposed else expected)
+
+
+@pytest.mark.parametrize(
+    "transposed", [True, False], ids=["transposed", "not_transposed"]
+)
+@pytest.mark.parametrize(
+    ("obs", "var"),
+    [
+        pytest.param(slice(1, 3), slice(None, 2), id="slices"),
+        pytest.param([0, 3], [1], id="lists"),
+        pytest.param(np.array([True, False, True, False]), slice(None), id="mask-obs"),
+        pytest.param(slice(None), np.array([False, True]), id="mask-var"),
+        pytest.param(2, 1, id="scalars"),
+    ],
+)
+def test_ndloc(
+    *,
+    obs: slice | list[int] | NDArray[np.bool] | int,
+    var: slice | list[int] | NDArray[np.bool] | int,
+    transposed: bool,
+) -> None:
+    adata = AnnData(np.arange(8).reshape((4, 2)))
+    kdims = [A.obs.index, A.var.index] if transposed else [A.var.index, A.obs.index]
+    ds = hv.Dataset(adata, kdims, [A.X[:, :]])
+    assert ds.interface is AnnDataGriddedInterface
+
+    # ndloc indices are in array order, i.e. reverse kdim order
+    res = ds.ndloc[(var, obs) if transposed else (obs, var)]
+
+    if np.isscalar(obs):
+        assert res == adata.X[obs, var]
+        return
+    assert res.interface is AnnDataGriddedInterface
+    expected = adata[obs, var]
+    pd.testing.assert_index_equal(res.data.obs_names, expected.obs_names)
+    pd.testing.assert_index_equal(res.data.var_names, expected.var_names)
