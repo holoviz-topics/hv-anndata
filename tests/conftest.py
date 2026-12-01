@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import contextmanager
+from string import ascii_lowercase
 from typing import TYPE_CHECKING
 
 import holoviews as hv
@@ -49,6 +50,11 @@ def mpl_renderer() -> Generator[Renderer]:
         yield renderer
 
 
+@pytest.fixture(scope="module")
+def rng() -> np.random.Generator:
+    return np.random.default_rng(42)
+
+
 type AdDimExpected = Callable[[AnnData], np.ndarray | sp.coo_array | pd.Series]
 
 PATHS: list[tuple[AdDim, AdDimExpected]] = [
@@ -88,3 +94,23 @@ def ad_dim(path_and_expected_fn: tuple[AdDim, AdDimExpected]) -> AdDim:
 @pytest.fixture(scope="session")
 def ad_expected(path_and_expected_fn: tuple[AdDim, AdDimExpected]) -> AdDimExpected:
     return path_and_expected_fn[1]
+
+
+@pytest.fixture
+def adata(rng: np.random.Generator) -> AnnData:
+    x = rng.random((100, 50), dtype=np.float32)
+    layers = dict(a=sp.random(100, 50, rng=rng, format="csr"))
+    obs = pd.DataFrame(
+        dict(type=rng.integers(0, 3, size=100)),
+        index="cell-" + pd.array(range(100)).astype(str),
+    )
+    var_grp = pd.Categorical.from_codes(
+        rng.integers(0, 4, size=50), categories=list(ascii_lowercase[:5])
+    )
+    var = pd.DataFrame(
+        dict(grp=var_grp),
+        index="gene-" + pd.array(range(50)).astype(str),
+    )
+    obsm = dict(umap=rng.random((100, 2)))
+    varp = dict(cons=sp.csr_array(sp.random(50, 50, rng=rng)))
+    return AnnData(x, obs, var, layers=layers, obsm=obsm, varm={}, obsp={}, varp=varp)
