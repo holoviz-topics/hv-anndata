@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from array_api_compat import array_namespace, is_array_api_obj
 from marray import masked_namespace
+from scipy.sparse import issparse
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -48,8 +49,18 @@ class AlignmentMixin:
             )
             values[modmap[modmap > 0] - 1] = arr
         if is_array_api_obj(arr):
-            xp = array_namespace(arr)
-            mxp = masked_namespace(xp)
+            if issparse(arr):
+                arr = arr.toarray()
+            if isinstance(
+                arr, np.ndarray
+            ):  # matplotlib can only handle numpy MaskedArray
+                xp = np
+                mxp = np.ma
+                masked_array = mxp.array
+            else:
+                xp = array_namespace(arr)
+                mxp = masked_namespace(xp)
+                masked_array = mxp.asarray
 
             masks = []
             shape = []
@@ -67,7 +78,7 @@ class AlignmentMixin:
             values_data = xp.asarray([arr.ravel()[0]] * np.prod(shape)).reshape(shape)
             values_mask = reduce(operator.and_, masks)
             xp.place(values_data, values_mask, arr[np.ix_(*idxs)])
-            return mxp.asarray(values_data, mask=~values_mask)
+            return masked_array(values_data, mask=~values_mask)
         msg = f"Unsupported array type {type(arr)}."
         raise TypeError(msg)
 
