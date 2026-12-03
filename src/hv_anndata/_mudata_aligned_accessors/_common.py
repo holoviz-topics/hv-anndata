@@ -75,7 +75,7 @@ class AlignmentMixin:
                 )
 
             shape += arr.shape[len(shape) :]
-            values_data = xp.asarray([arr.ravel()[0]] * np.prod(shape)).reshape(shape)
+            values_data = xp.zeros(shape=shape, dtype=arr.dtype)
             values_mask = reduce(operator.and_, masks)
             xp.place(values_data, values_mask, arr[np.ix_(*idxs)])
             return masked_array(values_data, mask=~values_mask)
