@@ -599,7 +599,10 @@ class AnnDataGriddedInterface(AnnDataInterface):
 def _simplify_numpy(values: ValueType, *, compute: bool = False) -> ValueType:
     if compute and hasattr(values, "compute"):  # e.g. dask arrays from `read_lazy`
         values = values.compute()
-    if isinstance(values, np.ndarray) and type(values) not in (np.ndarray, np.ma.MaskedArray):
+    if isinstance(values, np.ndarray) and type(values) not in (
+        np.ndarray,
+        np.ma.MaskedArray,
+    ):
         return values.view(np.ndarray)
     if isinstance(values, NumpyExtensionArray):
         return values.to_numpy()
