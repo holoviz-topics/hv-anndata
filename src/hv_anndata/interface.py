@@ -22,7 +22,6 @@ from holoviews.core.util import (
     get_param_values,
     unique_iterator,
 )
-from holoviews.element.raster import SheetCoordinateSystem
 from pandas.api.extensions import ExtensionArray
 from pandas.arrays import NumpyExtensionArray
 from scipy.sparse import issparse
@@ -47,9 +46,7 @@ if TYPE_CHECKING:
 
     # https://github.com/holoviz/holoviews/blob/5653e2804f1ab44a8f655a5fea6fa5842e234120/holoviews/core/data/__init__.py#L594-L607
     SelectionValues = (
-        tuple[Number, Number]
-        | Sequence[Number]
-        | Callable[[NDArray], NDArray[np.bool_]]
+        tuple[Number, Number] | Sequence[Number] | Callable[[NDArray], NDArray[np.bool]]
     )
     # https://github.com/holoviz/holoviews/blob/5653e2804f1ab44a8f655a5fea6fa5842e234120/holoviews/core/data/__init__.py#L624-L627
     SelectionSpec = type | Callable | str
@@ -213,7 +210,7 @@ class AnnDataInterface(hv.core.Interface):
     def _get_mask(
         cls,
         values: np.ndarray | ExtensionArray,
-        sel: slice | Sequence[Number] | [[NDArray], NDArray[np.bool_]],
+        sel: slice | Sequence[Number] | [[NDArray], NDArray[np.bool]],
     ) -> np.ndarray:
         values = _simplify_numpy(values)
         if isinstance(sel, slice):
@@ -472,6 +469,31 @@ class AnnDataGriddedInterface(AnnDataInterface):
         return None
 
     @classmethod
+    def ndloc(
+        cls, dataset: Dataset, indices: tuple[object, ...]
+    ) -> AnnData | ValueType:
+        """Implement `Dataset.ndloc` (indices are in reverse-kdim, i.e. array order)."""
+        dims = cls.dims(dataset)
+        if dims[0] == dims[1]:
+            msg = f"ndloc is not supported on pairwise variables ({dims[0]}p)."
+            raise IndexError(msg)
+        if len(indices) > len(dims):
+            msg = f"Too many indices for ndloc: {len(indices)} > {len(dims)}."
+            raise IndexError(msg)
+        # unwrap 0-d arrays, which AnnData can’t index with
+        indices = tuple(
+            i.item() if isinstance(i, np.ndarray) and i.ndim == 0 else i
+            for i in indices
+        )
+        adata = cast("AnnData", dataset.data)
+        idx = dict(zip(dims[::-1], indices, strict=False))
+        all_scalar = len(indices) == 2 and all(map(np.isscalar, indices))
+        sub = adata[idx.get("obs", slice(None)), idx.get("var", slice(None))]
+        if all_scalar and len(dataset.vdims) == 1:
+            return cls._simplify(sub[cls._dim(dataset, dataset.vdims[0])])[0]
+        return sub
+
+    @classmethod
     def coords(
         cls,
         dataset: Dataset,
@@ -530,10 +552,6 @@ class AnnDataGriddedInterface(AnnDataInterface):
         """Retrieve values for a dimension."""
         ref = cls._dim(data, ref)
         adata = cast("AnnData", data.data)
-        if ref in data.kdims and isinstance(data, SheetCoordinateSystem):
-            # On 2D datasets we generate synthetic coordinates
-            [dim] = ref.dims
-            return np.arange(len(getattr(adata, dim)))
 
         # Axes are transposed relative to the key-dimension order.
         # When flattened, this transpose is omitted so arrays follow
