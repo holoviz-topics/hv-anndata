@@ -22,7 +22,6 @@ from holoviews.core.util import (
     get_param_values,
     unique_iterator,
 )
-from holoviews.element.raster import SheetCoordinateSystem
 from pandas.api.extensions import ExtensionArray
 from pandas.arrays import NumpyExtensionArray
 from scipy.sparse import issparse
@@ -478,6 +477,14 @@ class AnnDataGriddedInterface(AnnDataInterface):
         if dims[0] == dims[1]:
             msg = f"ndloc is not supported on pairwise variables ({dims[0]}p)."
             raise IndexError(msg)
+        if len(indices) > len(dims):
+            msg = f"Too many indices for ndloc: {len(indices)} > {len(dims)}."
+            raise IndexError(msg)
+        # unwrap 0-d arrays, which AnnData can’t index with
+        indices = tuple(
+            i.item() if isinstance(i, np.ndarray) and i.ndim == 0 else i
+            for i in indices
+        )
         adata = cast("AnnData", dataset.data)
         idx = dict(zip(dims[::-1], indices, strict=False))
         all_scalar = len(indices) == 2 and all(map(np.isscalar, indices))
@@ -545,10 +552,6 @@ class AnnDataGriddedInterface(AnnDataInterface):
         """Retrieve values for a dimension."""
         ref = cls._dim(data, ref)
         adata = cast("AnnData", data.data)
-        if ref in data.kdims and isinstance(data, SheetCoordinateSystem):
-            # On 2D datasets we generate synthetic coordinates
-            [dim] = ref.dims
-            return np.arange(len(getattr(adata, dim)))
 
         # Axes are transposed relative to the key-dimension order.
         # When flattened, this transpose is omitted so arrays follow
