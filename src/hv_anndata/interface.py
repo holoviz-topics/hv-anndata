@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from functools import cache
 from itertools import product
 from numbers import Number
 from typing import TYPE_CHECKING, TypedDict, cast, overload
@@ -599,14 +600,22 @@ class AnnDataGriddedInterface(AnnDataInterface):
 def _simplify_numpy(values: ValueType, *, compute: bool = False) -> ValueType:
     if compute and hasattr(values, "compute"):  # e.g. dask arrays from `read_lazy`
         values = values.compute()
-    if isinstance(values, np.ndarray) and type(values) not in {
-        np.ndarray,
-        np.ma.MaskedArray,
-    }:
+    if isinstance(values, np.ndarray) and not _behaves_like_ndarray(type(values)):
         return values.view(np.ndarray)
     if isinstance(values, NumpyExtensionArray):
         return values.to_numpy()
     return values
+
+
+@cache
+def _behaves_like_ndarray(cls: type[np.ndarray]) -> bool:
+    """Check if an ndarray subclass behaves like a plain array.
+
+    E.g. anndata’s `ArrayView` returns 0-d arrays from reductions,
+    which bokeh rejects as color ranges, and `np.matrix` stays 2D when flattened.
+    """  # ruff: ignore[docstring-missing-returns]
+    probe = np.zeros((1, 1)).view(cls)
+    return not isinstance(probe.min(), np.ndarray) and probe.flatten().ndim == 1
 
 
 def register() -> None:
