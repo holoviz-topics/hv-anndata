@@ -23,12 +23,19 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def mdata(adata: AnnData, rng: np.random.Generator) -> MuData:
-    ad1 = adata[
+    ad1_names = adata.obs_names[
         rng.choice(adata.n_obs, size=int(0.8 * adata.n_obs), replace=False)
-    ].copy()
-    ad2 = adata[
+    ]
+    if "cell-5" not in ad1_names:
+        ad1_names = ad1_names.insert(-1, "cell-5")
+    ad1 = adata[ad1_names].copy()
+
+    ad2_names = adata.obs_names[
         rng.choice(adata.n_obs, size=int(0.7 * adata.n_obs), replace=False)
-    ].copy()
+    ]
+    if "cell-2" not in ad2_names:
+        ad2_names = ad2_names.insert(-1, "cell-2")
+    ad2 = adata[ad2_names].copy()
 
     ad1.var_names = "mod1_" + ad1.var_names
     ad2.var_names = "mod2_" + ad2.var_names

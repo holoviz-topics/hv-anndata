@@ -52,7 +52,7 @@ def mpl_renderer() -> Generator[Renderer]:
 
 @pytest.fixture(scope="module")
 def rng() -> np.random.Generator:
-    return np.random.default_rng(42)
+    return np.random.default_rng()
 
 
 type AdDimExpected = Callable[[AnnData], np.ndarray | sp.coo_array | pd.Series]
