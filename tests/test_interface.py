@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import re
-from string import ascii_lowercase
 from typing import TYPE_CHECKING
 
 import holoviews as hv
@@ -12,7 +11,6 @@ import numpy as np
 import numpy.testing as npt
 import pandas as pd
 import pytest
-import scipy.sparse as sp
 from anndata import AnnData
 from anndata.acc import LayerAcc
 from holoviews.core.data.interface import DataError
@@ -23,6 +21,7 @@ from hv_anndata import A
 from hv_anndata.interface import (
     AnnDataGriddedInterface,
     AnnDataInterface,
+    _simplify_numpy,  # ruff: ignore[import-private-name]
     register,
     unregister,
 )
@@ -31,6 +30,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from typing import Any, Literal
 
+    import scipy.sparse as sp
+    from holoviews.plotting import Renderer
     from numpy.typing import ArrayLike
 
     from hv_anndata._ref import AdDim
@@ -42,27 +43,6 @@ def _registered_interface() -> Iterator[None]:
     with contextlib.suppress(Exception):
         yield
     unregister()
-
-
-@pytest.fixture
-def adata() -> AnnData:
-    gen = np.random.default_rng()
-    x = gen.random((100, 50), dtype=np.float32)
-    layers = dict(a=sp.random(100, 50, rng=gen, format="csr"))
-    obs = pd.DataFrame(
-        dict(type=gen.integers(0, 3, size=100)),
-        index="cell-" + pd.array(range(100)).astype(str),
-    )
-    var_grp = pd.Categorical.from_codes(
-        gen.integers(0, 4, size=50), categories=list(ascii_lowercase[:5])
-    )
-    var = pd.DataFrame(
-        dict(grp=var_grp),
-        index="gene-" + pd.array(range(50)).astype(str),
-    )
-    obsm = dict(umap=gen.random((100, 2)))
-    varp = dict(cons=sp.csr_array(sp.random(50, 50, rng=gen)))
-    return AnnData(x, obs, var, layers=layers, obsm=obsm, varm={}, obsp={}, varp=varp)
 
 
 @pytest.fixture(params=[AnnData, MuData], ids=["AnnData", "MuData"])
@@ -89,6 +69,11 @@ def adata_or_mudata(request: pytest.FixtureRequest, adata: AnnData) -> AnnData |
             lambda ad: hv.HeatMap(ad, [A.obs.index, A.var.index], A.X[:, :]),
             ("obs", "var"),
             id="heatmap-X",
+        ),
+        pytest.param(
+            lambda ad: hv.Image(ad, [A.var.index, A.obs.index], A.X[:, :]),
+            ("var", "obs"),
+            id="image-X",
         ),
         # TODO: obsm heatmap?  # ruff:ignore[missing-todo-link]
         pytest.param(
@@ -120,8 +105,9 @@ def test_interface_selection(
     hv_obj: Callable[[AnnData], hv.Dataset],
     axes_or_err: Exception | list[Literal["obs", "var"]],
     request: pytest.FixtureRequest,
+    bokeh_renderer: Renderer,
 ) -> None:
-    if isinstance(adata_or_mudata, MuData) and "heatmap-X" in request.node.callspec.id:
+    if isinstance(adata_or_mudata, MuData) and request.node.callspec.id.endswith("-X"):
         pytest.skip("MuData has no .X")
     if isinstance(axes_or_err, Exception):
         with pytest.raises(type(axes_or_err), match=re.escape(str(axes_or_err))):
@@ -133,6 +119,8 @@ def test_interface_selection(
     assert issubclass(dataset.interface, AnnDataInterface)
     assert dataset.interface is iface_expected
     assert dataset.interface.dims(dataset) == axes_or_err
+    # e.g. bokeh rejects 0-d `ArrayView`s from reductions as color mapper ranges
+    bokeh_renderer.get_plot(dataset)
 
 
 def test_get_values_table(
@@ -320,6 +308,37 @@ def test_applies_subclass() -> None:
 )
 def test_unpack_scalar_passthrough(data: object) -> None:
     assert AnnDataInterface.unpack_scalar(hv.Dataset({}), data) is data
+
+
+@pytest.mark.parametrize(
+    ("mk_arr", "expected_type"),
+    [
+        pytest.param(lambda: np.ones((2, 2)), np.ndarray, id="ndarray"),
+        pytest.param(
+            lambda: np.ma.masked_array(np.ones((2, 2)), mask=[[0, 1], [0, 0]]),
+            np.ma.MaskedArray,
+            id="masked",
+        ),
+        pytest.param(
+            lambda: np.matrix(np.ones((2, 2))),
+            np.ndarray,  # stays 2D when flattened
+            id="matrix",
+            marks=pytest.mark.filterwarnings("ignore::PendingDeprecationWarning"),
+        ),
+        pytest.param(
+            lambda: AnnData(np.ones((2, 2)))[:1].X,
+            np.ndarray,  # reductions return 0-d arrays
+            id="anndata-view",
+        ),
+    ],
+)
+def test_simplify_numpy(
+    mk_arr: Callable[[], np.ndarray], expected_type: type[np.ndarray]
+) -> None:
+    arr = mk_arr()
+    simplified = _simplify_numpy(arr)
+    assert type(simplified) is expected_type
+    assert np.shares_memory(simplified, arr)
 
 
 def test_unpack_scalar() -> None:

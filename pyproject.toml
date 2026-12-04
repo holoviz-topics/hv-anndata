@@ -23,7 +23,7 @@ dependencies = [
   "numpy",
   "pandas",
 ]
-optional-dependencies.mudata = [ "mudata>=0.3.10" ]
+optional-dependencies.mudata = [ "array-api-compat", "marray", "mudata>=0.4" ]
 optional-dependencies.panel = [
   "bokeh",
   "datashader",
@@ -36,7 +36,7 @@ optional-dependencies.panel = [
 dev = [ { include-group = "test" } ]
 test = [
   "dask[array]",
-  "mudata>=0.3.10",
+  "hv-anndata[mudata]",
   "nbformat-types",
   "plotly",
   # for VS Code’s coverage function (not needed for `hatch test -c`)
@@ -44,7 +44,7 @@ test = [
   "scanpy[scanpy2,scrublet]>=1.13.0a1,!=1.13.0a2",
 ]
 docs = [
-  "hv-anndata[panel]",
+  "hv-anndata[mudata,panel]",
   "ipykernel",
   "ipywidgets",
   "jupyter-bokeh",
