@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 class AlignmentMixin:
     @staticmethod
-    def _align(
+    def _align(  # ruff:ignore[complex-structure]
         mdata: MuData,
         mod: str,
         arr: pd.Series | pd.api.extensions.ExtensionArray | SupportsArrayApiBase,
@@ -30,6 +30,20 @@ class AlignmentMixin:
     ) -> pd.api.extensions.ExtensionArray | SupportsArrayApiBase:
         if isinstance(align_to, str):
             align_to = [align_to]
+
+        for align in align_to:
+            axis = 0 if align == "obs" else 1
+            modmap = getattr(mdata, f"{align}map")[mod]
+            if not (
+                mdata.mod[mod].shape[axis] == mdata.shape[axis]
+                and modmap[0] == 1
+                and modmap[-1] == mdata.shape[axis]
+                and np.all(np.diff(modmap) == 1)
+            ):
+                break
+        else:
+            return arr
+
         if isinstance(arr, pd.Series):
             assert len(align_to) == 1  # ruff:ignore[assert]
             arr = arr.array

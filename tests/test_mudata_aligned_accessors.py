@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import chain
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -37,6 +38,18 @@ def mdata(adata: AnnData, rng: np.random.Generator) -> MuData:
     )
 
 
+@pytest.fixture
+def matched_mdata(adata: AnnData) -> MuData:
+    ad2 = adata.copy()
+
+    adata.var_names = "mod1_" + adata.var_names
+    ad2.var_names = "mod2_" + ad2.var_names
+
+    return MuData(
+        {"mod1": adata, "mod2": ad2}, obs=adata.obs, obsm=adata.obsm, obsp=adata.obsp
+    )
+
+
 type Array = pd.api.extensions.ExtensionArray | np.ndarray | sparray
 
 
@@ -66,38 +79,17 @@ def _invert_alignment[T: Array](
 
 PATHS = [
     (
-        MA.mod["mod1"].X[:, "mod1_gene-2"],
+        MA.mod["mod2"].X[:, "mod2_gene-2"],
         lambda md, arr: (
-            _invert_alignment(md, arr, "mod1", "obs"),
-            md.mod["mod1"][:, "mod1_gene-2"].X.ravel(),
+            _invert_alignment(md, arr, "mod2", "obs"),
+            md.mod["mod2"][:, "mod2_gene-2"].X.ravel(),
         ),
     ),
     (
-        MA.mod["mod1"].layers["a"][:, "mod1_gene-5"],
+        MA.mod["mod2"].layers["a"][:, "mod2_gene-5"],
         lambda md, arr: (
-            _invert_alignment(md, arr, "mod1", "obs"),
-            md.mod["mod1"][:, "mod1_gene-5"].layers["a"].toarray().ravel(),
-        ),
-    ),
-    (
-        MA.mod["mod1"].X["cell-1", :],
-        lambda md, arr: (
-            _invert_alignment(md, arr, "mod1", "var"),
-            md.mod["mod1"]["cell-1", :].X.ravel(),
-        ),
-    ),
-    (
-        MA.mod["mod1"].layers["a"]["cell-5", :],
-        lambda md, arr: (
-            _invert_alignment(md, arr, "mod1", "var"),
-            md.mod["mod1"]["cell-5", :].layers["a"].toarray().ravel(),
-        ),
-    ),
-    (
-        MA.mod["mod2"].X[:, :],
-        lambda md, arr: (
-            _invert_alignment(md, arr, "mod2", ("obs", "var")),
-            md.mod["mod2"].X,
+            _invert_alignment(md, arr, "mod2", "obs"),
+            md.mod["mod2"][:, "mod2_gene-5"].layers["a"].toarray().ravel(),
         ),
     ),
     (
@@ -114,19 +106,47 @@ PATHS = [
             md.mod["mod2"].obsm["umap"][:, 0],
         ),
     ),
+]
+
+PATHS_ALWAYS_ALIGNED = [
     (
-        MA.mod["mod1"].varp["cons"][:, "mod1_gene-3"],
+        MA.mod["mod2"].X["cell-2", :],
+        lambda md, arr: (
+            _invert_alignment(md, arr, "mod2", "var"),
+            md.mod["mod2"]["cell-2", :].X.ravel(),
+        ),
+    ),
+    (
+        MA.mod["mod2"].X[:, :],
+        lambda md, arr: (
+            _invert_alignment(md, arr, "mod2", ("obs", "var")),
+            md.mod["mod2"].X,
+        ),
+    ),
+    (
+        MA.mod["mod1"].layers["a"]["cell-5", :],
         lambda md, arr: (
             _invert_alignment(md, arr, "mod1", "var"),
-            md["mod1"]
-            .varp["cons"][:, md["mod1"].var_names.get_loc("mod1_gene-3")]
+            md.mod["mod1"]["cell-5", :].layers["a"].toarray().ravel(),
+        ),
+    ),
+    (
+        MA.mod["mod2"].varp["cons"][:, "mod2_gene-3"],
+        lambda md, arr: (
+            _invert_alignment(md, arr, "mod2", "var"),
+            md["mod2"]
+            .varp["cons"][:, md["mod2"].var_names.get_loc("mod2_gene-3")]
             .toarray(),
         ),
     ),
 ]
 
 
-@pytest.mark.parametrize("path_and_expected", PATHS, ids=[str(p[0]) for p in PATHS])
+@pytest.mark.parametrize(
+    "path_and_expected",
+    PATHS + PATHS_ALWAYS_ALIGNED,
+    ids=[str(p[0]) for p in chain(PATHS, PATHS_ALWAYS_ALIGNED)],
+)
 def test_aligned_accessors(
     mdata: MuData,
     path_and_expected: tuple[AdDim, Callable[[MuData, Array], tuple[Array, Array]]],
@@ -139,3 +159,13 @@ def test_aligned_accessors(
 
     assert xp.all(unaligned_naive == expected)
     assert xp.all(unaligned == expected)
+
+
+@pytest.mark.parametrize("path_and_expected", PATHS, ids=[str(p[0]) for p in PATHS])
+def test_aligned_accessors_no_alignment(
+    matched_mdata: MuData,
+    path_and_expected: tuple[AdDim, Callable[[MuData, Array], tuple[Array, Array]]],
+) -> None:
+    path = path_and_expected[0]
+
+    assert type(matched_mdata[path]) in {np.ndarray, pd.arrays.NumpyExtensionArray}

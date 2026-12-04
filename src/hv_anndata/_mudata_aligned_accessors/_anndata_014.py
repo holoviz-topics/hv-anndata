@@ -31,12 +31,12 @@ class AlignedLayerAcc[R: AdRef[Idx2D, AnnDataLike]](AlignmentMixin, LayerAcc[R])
     def get(self, data: MuData, idx: Idx2D | NO_IDX = NO_IDX, /) -> AlignedArray:
         arr = super(AlignmentMixin, self).get(data, idx)
         if isinstance(self.scope, ModItemAcc):
-            if idx[0] == slice(None) and isinstance(idx[1], str | int):
-                align_to = "obs"
-            elif isinstance(idx[0], str | int) and idx[1] == slice(None):
-                align_to = "var"
-            elif idx[0] == idx[1] == slice(None):
+            if idx[0] == idx[1] == slice(None):
                 align_to = ["obs", "var"]
+            elif idx[0] == slice(None):
+                align_to = "obs"
+            elif idx[1] == slice(None):
+                align_to = "var"
             else:
                 raise NotImplementedError
             return self._align(data, self.scope.mod, arr, align_to)
