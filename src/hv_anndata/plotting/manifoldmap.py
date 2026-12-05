@@ -508,7 +508,8 @@ class ManifoldMap(pn.viewable.Viewer):
         doc="""
         How the map sizes itself. By default the controls set its height;
         with "stretch_both" it fills its container, the plot takes the
-        space the controls leave and the controls scroll.""",
+        space the controls leave and the controls scroll. These are the only
+        two supported values; the other Panel sizing modes are not.""",
     )
     framed: bool = param.Boolean(  # type: ignore[assignment]
         default=True,
@@ -530,7 +531,8 @@ class ManifoldMap(pn.viewable.Viewer):
         allow_None=True,
         doc="""
         Whether the map is shown on a dark background, which sets the label
-        colors. By default it follows the theme of the page.""",
+        colors. By default it follows the theme of the page until it is set
+        explicitly.""",
     )
     _replot: bool = param.Event()  # type: ignore[assignment]
 
@@ -585,9 +587,23 @@ class ManifoldMap(pn.viewable.Viewer):
         self._size.add_subscriber(self._on_plot_size)
         self._follow_theme = self.dark_theme is None
         if self._follow_theme:
-            self.dark_theme = pn.config.theme == "dark"
+            self._sync_page_theme(dark=pn.config.theme == "dark")
         self._update_on_color_by()
         self._update_axes()
+
+    def _sync_page_theme(self, *, dark: bool) -> None:
+        if not self._follow_theme:
+            return
+        self._syncing_theme = True
+        try:
+            self.dark_theme = dark
+        finally:
+            self._syncing_theme = False
+
+    @param.depends("dark_theme", watch=True)
+    def _stop_following_theme(self) -> None:
+        if not getattr(self, "_syncing_theme", False):
+            self._follow_theme = False
 
     @param.depends("dark_theme", watch=True, on_init=True)
     def _update_label_colors(self) -> None:
@@ -949,7 +965,7 @@ class ManifoldMap(pn.viewable.Viewer):
         # pmui components sync the page's theme, so follow it through one.
         if self._follow_theme:
             color_by_dim.param.watch(
-                lambda event: setattr(self, "dark_theme", event.new), "dark_theme"
+                lambda event: self._sync_page_theme(dark=event.new), "dark_theme"
             )
         items = [widgets, pn.panel(self._plot_view, **layout["plot"])]
         if self.collapsible:
@@ -977,12 +993,14 @@ class ManifoldMap(pn.viewable.Viewer):
                 "row": dict(sizing_mode="stretch_both", min_width=self.width),
                 "details": self._details_style(),
             }
+        # Collapsing adds the controls' width back, so it has to be fixed then.
+        width = (
+            dict(width=self._controls_width)
+            if self.collapsible
+            else dict(sizing_mode="stretch_width", max_width=self._controls_width)
+        )
         return {
-            "widgets": dict(
-                sizing_mode="stretch_width",
-                max_width=self._controls_width,
-                min_height=590,
-            ),
+            "widgets": dict(**width, min_height=590),
             "plot": {},
             "row": dict(height_policy="auto"),
             "details": self._details_style(),

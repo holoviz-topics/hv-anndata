@@ -14,6 +14,7 @@ import panel_material_ui as pmui
 import pytest
 from bokeh.models import Text
 from holoviews.operation.datashader import dynspread, rasterize
+from holoviews.plotting.bokeh.callbacks import PlotSizeCallback
 
 from hv_anndata import A, ManifoldMap, create_manifoldmap_plot
 from hv_anndata.interface import register, unregister
@@ -452,6 +453,19 @@ def test_manifoldmap_with_an_explicit_theme_ignores_its_widgets(
 
 
 @pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_set_theme_stops_following_its_widgets(sadata: ad.AnnData) -> None:
+    mm = ManifoldMap(adata=sadata)
+    layout = mm.__panel__()
+    widget = next(w for w in layout[0] if isinstance(w, pmui.widgets.RadioButtonGroup))
+
+    mm.dark_theme = True
+    widget.dark_theme = True
+    widget.dark_theme = False
+
+    assert mm.dark_theme
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
 def test_manifoldmap_layout_by_default_sizes_to_the_controls(
     sadata: ad.AnnData,
 ) -> None:
@@ -502,16 +516,58 @@ def test_manifoldmap_collapsible_toggle_shows_and_hides_the_controls(
         pytest.param([800], True, id="wide"),
         pytest.param([200], False, id="narrow"),
         pytest.param([800, 200], False, id="narrowed"),
-        pytest.param([200, 480, 200], True, id="reopened"),
     ],
 )
 def test_manifoldmap_collapsible_controls_hide_when_narrow(
     sadata: ad.AnnData, sizes: list[int], *, shown: bool
 ) -> None:
     mm = ManifoldMap(adata=sadata, collapsible=True, collapse_width=560)
-    for i, width in enumerate(sizes):
+    for width in sizes:
         mm._on_plot_size(width=width)
-        if i == 1 and len(sizes) == 3:
-            mm.show_widgets = True
 
     assert mm.show_widgets is shown
+
+
+def test_manifoldmap_collapsible_controls_reopened_in_a_narrow_map_stay_open(
+    sadata: ad.AnnData,
+) -> None:
+    mm = ManifoldMap(adata=sadata, collapsible=True, collapse_width=560)
+    mm._on_plot_size(width=200)
+    assert not mm.show_widgets
+
+    # The container widens, then opening the controls narrows the plot.
+    mm._on_plot_size(width=480)
+    mm.show_widgets = True
+    mm._on_plot_size(width=480 - mm._controls_width)
+
+    assert mm.show_widgets
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+# Re-evaluating the labeller warns the same way when zooming.
+@pytest.mark.filterwarnings("ignore:Probably comparing:DeprecationWarning")
+# Raised inside datashader with xarray>=2026.12, unrelated to the stream.
+@pytest.mark.filterwarnings("ignore:Dataset.to_array is deprecated:FutureWarning")
+@pytest.mark.parametrize("datashade", [True, False])
+def test_manifoldmap_collapsible_size_stream_reaches_the_rendered_plot(
+    sadata: ad.AnnData, *, datashade: bool
+) -> None:
+    mm = ManifoldMap(
+        adata=sadata,
+        datashade=datashade,
+        show_labels=True,
+        collapsible=True,
+        sizing_mode="stretch_both",
+    )
+    plot = hv.renderer("bokeh").get_plot(mm._plot_view())
+
+    callbacks = [
+        cb
+        for p in plot.traverse(lambda p: p)
+        for cb in getattr(p, "callbacks", [])
+        if isinstance(cb, PlotSizeCallback)
+    ]
+    assert any(s is mm._size for cb in callbacks for s in cb.streams)
+
+    mm._size.event(width=200)
+    assert not mm.show_widgets
