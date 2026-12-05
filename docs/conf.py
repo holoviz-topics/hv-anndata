@@ -41,6 +41,9 @@ intersphinx_mapping = intersphinx("scanpy") | dict(
     panel=("https://panel.holoviz.org/", None),
 )
 
+# Param documents Parameter under its public name, not its defining module.
+nitpick_ignore = [("py:class", "param.parameterized.Parameter")]
+
 always_use_bars_union = True
 typehints_defaults = "comma"
 
