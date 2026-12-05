@@ -12,11 +12,12 @@ import pandas as pd
 import panel as pn
 import panel_material_ui as pmui
 import pytest
+from bokeh.models import Text
 from holoviews.operation.datashader import dynspread, rasterize
 
 from hv_anndata import A, ManifoldMap, create_manifoldmap_plot
 from hv_anndata.interface import register, unregister
-from hv_anndata.plotting.manifoldmap import CAT_CMAPS, CONT_CMAPS
+from hv_anndata.plotting.manifoldmap import CAT_CMAPS, CONT_CMAPS, LABEL_COLORS
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -259,6 +260,8 @@ def test_manifoldmap_create_plot(mock_cmp: Mock, sadata: ad.AnnData) -> None:
         responsive=True,
         ls=None,
         labeller_opts={},
+        label_color=mm.param._label_color,
+        label_outline_color=mm.param._label_outline_color,
         legend_position="bottom_right",
         legend_alpha=0.6,
         legend_font_size=8,
@@ -374,3 +377,141 @@ def test_manifoldmap_plot_view_skips_opts_for_error_pane(sadata: ad.AnnData) -> 
     plot = mm._plot_view()
 
     assert plot is error_pane
+
+
+def _label_glyphs(plot: hv.plotting.bokeh.ElementPlot) -> tuple[object, object]:
+    """The halo and the text glyph of the labels, in drawing order."""
+    halo, text = (r.glyph for r in plot.state.renderers if isinstance(r.glyph, Text))
+    return halo, text
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_labels_have_a_halo_in_the_light_theme(
+    sadata: ad.AnnData,
+) -> None:
+    mm = ManifoldMap(adata=sadata, show_labels=True, datashade=False)
+
+    halo, text = _label_glyphs(hv.renderer("bokeh").get_plot(mm._plot_view()))
+
+    colors = LABEL_COLORS["light"]
+    assert halo.text_color == halo.text_outline_color == colors["text_outline_color"]
+    assert halo.text_outline_width > 0
+    assert text.text_color == colors["text_color"]
+    assert text.text_outline_color is None
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+# Re-evaluating the labeller warns the same way when zooming.
+@pytest.mark.filterwarnings("ignore:Probably comparing:DeprecationWarning")
+def test_manifoldmap_labels_follow_a_theme_switch_in_place(
+    sadata: ad.AnnData,
+) -> None:
+    mm = ManifoldMap(adata=sadata, show_labels=True, datashade=False)
+    view = mm._plot_view()
+    plot = hv.renderer("bokeh").get_plot(view)
+
+    mm.dark_theme = True
+
+    halo, text = _label_glyphs(plot)
+    colors = LABEL_COLORS["dark"]
+    assert halo.text_color == halo.text_outline_color == colors["text_outline_color"]
+    assert text.text_color == colors["text_color"]
+
+
+def test_manifoldmap_dark_theme_defaults_to_the_page_theme(
+    sadata: ad.AnnData,
+) -> None:
+    with pn.config.set(theme="dark"):
+        mm = ManifoldMap(adata=sadata)
+    assert mm.dark_theme
+    assert mm._label_color == LABEL_COLORS["dark"]["text_color"]
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_follows_the_theme_of_its_widgets(sadata: ad.AnnData) -> None:
+    mm = ManifoldMap(adata=sadata)
+    layout = mm.__panel__()
+    widget = next(w for w in layout[0] if isinstance(w, pmui.widgets.RadioButtonGroup))
+
+    widget.dark_theme = True
+
+    assert mm.dark_theme
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_with_an_explicit_theme_ignores_its_widgets(
+    sadata: ad.AnnData,
+) -> None:
+    mm = ManifoldMap(adata=sadata, dark_theme=False)
+    layout = mm.__panel__()
+    widget = next(w for w in layout[0] if isinstance(w, pmui.widgets.RadioButtonGroup))
+
+    widget.dark_theme = True
+
+    assert not mm.dark_theme
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_layout_by_default_sizes_to_the_controls(
+    sadata: ad.AnnData,
+) -> None:
+    layout = ManifoldMap(adata=sadata).__panel__()
+
+    widgets = layout[0]
+    assert widgets.min_height == 590
+    assert "border" in widgets.styles
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_stretch_both_fills_its_container(sadata: ad.AnnData) -> None:
+    mm = ManifoldMap(adata=sadata, sizing_mode="stretch_both", framed=False)
+
+    layout = mm.__panel__()
+
+    widgets, plot = layout
+    assert layout.sizing_mode == "stretch_both"
+    assert layout.min_width == mm.width
+    assert widgets.sizing_mode == "stretch_height"
+    assert widgets.min_height is None
+    assert widgets.scroll == "y-auto"
+    assert widgets.styles == {}
+    details = next(w for w in widgets if isinstance(w, pmui.Details))
+    assert details.elevation == 0
+    assert plot.sizing_mode == "stretch_both"
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_collapsible_toggle_shows_and_hides_the_controls(
+    sadata: ad.AnnData,
+) -> None:
+    mm = ManifoldMap(adata=sadata, sizing_mode="stretch_both", collapsible=True)
+
+    rail, widgets, _ = mm.__panel__()
+    toggle = rail[0]
+    assert isinstance(toggle, pmui.widgets.ToggleIcon)
+
+    toggle.value = False
+
+    assert not mm.show_widgets
+    assert not widgets.visible
+
+
+@pytest.mark.parametrize(
+    ("sizes", "shown"),
+    [
+        pytest.param([800], True, id="wide"),
+        pytest.param([200], False, id="narrow"),
+        pytest.param([800, 200], False, id="narrowed"),
+        pytest.param([200, 480, 200], True, id="reopened"),
+    ],
+)
+def test_manifoldmap_collapsible_controls_hide_when_narrow(
+    sadata: ad.AnnData, sizes: list[int], *, shown: bool
+) -> None:
+    mm = ManifoldMap(adata=sadata, collapsible=True, collapse_width=560)
+    for i, width in enumerate(sizes):
+        mm._on_plot_size(width=width)
+        if i == 1 and len(sizes) == 3:
+            mm.show_widgets = True
+
+    assert mm.show_widgets is shown

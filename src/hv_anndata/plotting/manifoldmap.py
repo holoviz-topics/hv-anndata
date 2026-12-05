@@ -46,6 +46,11 @@ CONT_CMAPS = {
 }
 DEFAULT_CAT_CMAP = cc.b_glasbey_category10
 DEFAULT_CONT_CMAP = "viridis"
+LABEL_COLORS = {
+    "light": {"text_color": "#212121", "text_outline_color": "#ffffff"},
+    "dark": {"text_color": "#f5f5f5", "text_outline_color": "#121212"},
+}
+"""Label text and outline (halo) colors that read on a light or dark background."""
 
 
 def _is_categorical(arr: np.ndarray | ExtensionArray) -> bool:
@@ -78,6 +83,10 @@ class ManifoldMapConfig(TypedDict, total=False):
     ls: link_selections | None
     """Operation and plot options for the labeller"""
     labeller_opts: dict[str, Any]
+    label_color: str | param.Parameter
+    """Color of the labels, or a parameter holding it (default: dark grey)"""
+    label_outline_color: str | param.Parameter
+    """Color of the halo around the labels, or a parameter holding it"""
     legend_position: str
     """Bokeh legend position (default: "bottom_right")"""
     legend_alpha: float
@@ -139,6 +148,10 @@ def create_manifoldmap_plot(  # ruff:ignore[complex-structure, too-many-branches
     streams = config.get("streams", [])
     ls = config.get("ls")
     labeller_opts = config.get("labeller_opts")
+    label_color = config.get("label_color", LABEL_COLORS["light"]["text_color"])
+    label_outline_color = config.get(
+        "label_outline_color", LABEL_COLORS["light"]["text_outline_color"]
+    )
     legend_position = config.get("legend_position", "bottom_right")
     legend_alpha = config.get("legend_alpha", 0.6)
     legend_font_size = config.get("legend_font_size", 8)
@@ -240,16 +253,28 @@ def create_manifoldmap_plot(  # ruff:ignore[complex-structure, too-many-branches
 
     if categorical and show_labels:
         # Options for labels
-        label_opts = dict(text_font_size="8pt", text_color="black")
         lop_opts = {}
         lplot_opts = {}
-        for k, v in labeller_opts.items():
+        for k, v in (labeller_opts or {}).items():
             if k in labeller.param:
                 lop_opts[k] = v
             else:
                 lplot_opts[k] = v
-        lplot_opts = label_opts | lplot_opts
-        plot *= labeller(dataset, **lop_opts).opts(**lplot_opts)
+        text_opts = {"text_font_size": "8pt", "text_color": label_color} | lplot_opts
+        # Bokeh strokes the outline over the text, so the halo is a layer of its
+        # own drawn underneath, in the background color.
+        halo_opts = text_opts | {
+            "text_color": label_outline_color,
+            "text_outline_color": label_outline_color,
+            "text_outline_width": 3,
+        }
+        # Each layer labels on its own: options set on one shared labeller output
+        # would apply to both.
+        plot = (
+            plot
+            * _with_opts(labeller(dataset, **lop_opts), halo_opts)
+            * _with_opts(labeller(dataset, **lop_opts), text_opts)
+        )
 
     if not responsive:
         plot = plot.opts(
@@ -280,6 +305,13 @@ def create_manifoldmap_plot(  # ruff:ignore[complex-structure, too-many-branches
             "label_text_font_size": f"{legend_font_size}pt",
         }
     return plot.opts(**final_opts)
+
+
+def _with_opts(element: hv.DynamicMap, opts: dict[str, Any]) -> hv.DynamicMap:
+    """Apply opts, updating in place the ones given as parameters when they change."""
+    dynamic = {k: v for k, v in opts.items() if isinstance(v, param.Parameter)}
+    element = element.opts(**{k: v for k, v in opts.items() if k not in dynamic})
+    return element.apply.opts(**dynamic) if dynamic else element
 
 
 def _apply_categorical_datashading(
@@ -470,9 +502,47 @@ class ManifoldMap(pn.viewable.Viewer):
     labeller_opts: dict = param.Dict(  # type: ignore[assignment]
         default={}, doc="Operation and plot options for the labeller"
     )
+    sizing_mode: str | None = param.Selector(  # type: ignore[assignment]
+        default=None,
+        objects=[None, "stretch_both"],
+        doc="""
+        How the map sizes itself. By default the controls set its height;
+        with "stretch_both" it fills its container, the plot takes the
+        space the controls leave and the controls scroll.""",
+    )
+    framed: bool = param.Boolean(  # type: ignore[assignment]
+        default=True,
+        doc="Whether to draw a border around the controls",
+    )
+    collapsible: bool = param.Boolean(  # type: ignore[assignment]
+        default=False,
+        doc="""
+        Whether a button next to the plot shows and hides the controls. The
+        controls then also hide when the map is narrower than collapse_width.""",
+    )
+    collapse_width: int = param.Integer(  # type: ignore[assignment]
+        default=560,
+        bounds=(0, None),
+        doc="Width in pixels of the plot area and controls below which they hide",
+    )
+    dark_theme: bool = param.Boolean(  # type: ignore[assignment]
+        default=None,
+        allow_None=True,
+        doc="""
+        Whether the map is shown on a dark background, which sets the label
+        colors. By default it follows the theme of the page.""",
+    )
     _replot: bool = param.Event()  # type: ignore[assignment]
 
     _categorical = param.Boolean(default=False)
+
+    _label_color = param.String(default=LABEL_COLORS["light"]["text_color"])
+
+    _label_outline_color = param.String(
+        default=LABEL_COLORS["light"]["text_outline_color"]
+    )
+
+    _controls_width = 280
 
     def __init__(self, **params: object) -> None:
         """Initialize the ManifoldMapApp with the given parameters."""
@@ -510,8 +580,22 @@ class ManifoldMap(pn.viewable.Viewer):
             msg = f"color_by variable {self.color_by!r} not found."
             raise ValueError(msg)
 
+        self._available_width: int | None = None
+        self._size = hv.streams.PlotSize()
+        self._size.add_subscriber(self._on_plot_size)
+        self._follow_theme = self.dark_theme is None
+        if self._follow_theme:
+            self.dark_theme = pn.config.theme == "dark"
         self._update_on_color_by()
         self._update_axes()
+
+    @param.depends("dark_theme", watch=True, on_init=True)
+    def _update_label_colors(self) -> None:
+        colors = LABEL_COLORS["dark" if self.dark_theme else "light"]
+        self.param.update(
+            _label_color=colors["text_color"],
+            _label_outline_color=colors["text_outline_color"],
+        )
 
     @param.depends("color_by_dim", watch=True)
     def _on_color_by_dim(self) -> None:
@@ -693,9 +777,11 @@ class ManifoldMap(pn.viewable.Viewer):
             title=f"{dr_label}.{color_by}",
             cmap=cmap,
             responsive=self.responsive,
-            streams=self.streams,
+            streams=[*self.streams, self._size] if self.collapsible else self.streams,
             ls=self.ls,
             labeller_opts=self.labeller_opts,
+            label_color=self.param._label_color,  # ruff:ignore[private-member-access]
+            label_outline_color=self.param._label_outline_color,  # ruff:ignore[private-member-access]
             legend_position=self.legend_position,
             legend_alpha=self.legend_alpha,
             legend_font_size=self.legend_font_size,
@@ -774,14 +860,15 @@ class ManifoldMap(pn.viewable.Viewer):
         )
         stylesheet = """
         label {
-            color: rgba(0, 0, 0, 0.6);
+            color: var(--mui-palette-text-secondary, rgba(0, 0, 0, 0.6));
         }
         .bk-input {
-            border-color: #ccc;
+            border-color: var(--mui-palette-divider, #ccc);
             height: 48px;
         }
         .bk-input:hover {
-            border: 1px solid rgba(0, 0, 0, 0.87) !important;
+            border: 1px solid var(--mui-palette-text-primary, rgba(0, 0, 0, 0.87))
+                !important;
         }
         """
         colormap = pn.widgets.ColorMap.from_param(
@@ -789,6 +876,7 @@ class ManifoldMap(pn.viewable.Viewer):
             stylesheets=[stylesheet],
             sizing_mode="stretch_width",
         )
+        layout = self._layout()
         # Create widget box in a Bokeh pn.Column so the Bokeh ColorMap isn't a
         # child of a React subtree (React tears out its DOM on mount). The
         # selectors use AutocompleteInput rather than Select: pmui's Select
@@ -845,13 +933,78 @@ class ManifoldMap(pn.viewable.Viewer):
                 title="Legend Options",
                 sizing_mode="stretch_width",
                 visible=self.param._categorical,  # ruff:ignore[private-member-access]
+                **layout["details"],
             ),
             visible=self.param.show_widgets,
-            styles={"border": "1px solid #e3e3e3", "border-radius": "4px"},
-            sizing_mode="stretch_width",
-            max_width=280,
-            min_height=590,
+            styles=(
+                {
+                    "border": "1px solid var(--mui-palette-divider, #e3e3e3)",
+                    "border-radius": "4px",
+                }
+                if self.framed
+                else {}
+            ),
+            **layout["widgets"],
+        )
+        # pmui components sync the page's theme, so follow it through one.
+        if self._follow_theme:
+            color_by_dim.param.watch(
+                lambda event: setattr(self, "dark_theme", event.new), "dark_theme"
+            )
+        items = [widgets, pn.panel(self._plot_view, **layout["plot"])]
+        if self.collapsible:
+            toggle = pmui.ToggleIcon.from_param(
+                self.param.show_widgets,
+                icon="tune",
+                active_icon="tune",
+                label="",
+                description="Show or hide the controls",
+                size="small",
+            )
+            items.insert(0, pn.Column(toggle, width=40, margin=(5, 0)))
+        return pn.Row(*items, **layout["row"])
+
+    def _layout(self) -> dict[str, dict[str, Any]]:
+        if self.sizing_mode == "stretch_both":
+            return {
+                "widgets": dict(
+                    width=self._controls_width,
+                    sizing_mode="stretch_height",
+                    scroll="y-auto",
+                ),
+                "plot": dict(sizing_mode="stretch_both"),
+                # Panel would count the controls in the minimum even when hidden.
+                "row": dict(sizing_mode="stretch_both", min_width=self.width),
+                "details": self._details_style(),
+            }
+        return {
+            "widgets": dict(
+                sizing_mode="stretch_width",
+                max_width=self._controls_width,
+                min_height=590,
+            ),
+            "plot": {},
+            "row": dict(height_policy="auto"),
+            "details": self._details_style(),
+        }
+
+    def _details_style(self) -> dict[str, Any]:
+        if self.framed:
+            return {}
+        return dict(
+            elevation=0,
+            raised=False,
+            sx={"& .details-header": {"backgroundColor": "transparent"}},
         )
 
-        # Return the assembled layout
-        return pn.Row(widgets, self._plot_view, height_policy="auto")
+    def _on_plot_size(self, width: int | None = None, **_: object) -> None:
+        if not self.collapsible or not width:
+            return
+        # Opening the controls narrows the plot by their width, so this stays
+        # the same when they are toggled and only changes with the container.
+        available = width + (self._controls_width if self.show_widgets else 0)
+        previous, self._available_width = self._available_width, available
+        if previous is not None and available >= previous - 20:
+            return
+        if self.show_widgets and available < self.collapse_width:
+            self.show_widgets = False
