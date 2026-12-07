@@ -38,6 +38,7 @@ test = [
   "dask[array]",
   "hv-anndata[mudata]",
   "nbformat-types",
+  "packaging",
   "plotly",
   # for VS Code’s coverage function (not needed for `hatch test -c`)
   "pytest-cov",

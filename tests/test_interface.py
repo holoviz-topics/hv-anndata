@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+from importlib import metadata
 from typing import TYPE_CHECKING
 
 import holoviews as hv
@@ -12,9 +13,11 @@ import numpy.testing as npt
 import pandas as pd
 import pytest
 from anndata import AnnData
+from anndata._core.views import ArrayView  # ruff: ignore[import-private-name]
 from anndata.acc import LayerAcc
 from holoviews.core.data.interface import DataError
 from mudata import MuData
+from packaging.version import Version
 from pandas.api.extensions import ExtensionArray
 
 from hv_anndata import A
@@ -35,6 +38,8 @@ if TYPE_CHECKING:
     from numpy.typing import ArrayLike
 
     from hv_anndata._ref import AdDim
+
+anndata_version = Version(metadata.version("anndata"))
 
 
 @pytest.fixture(autouse=True)
@@ -327,7 +332,9 @@ def test_unpack_scalar_passthrough(data: object) -> None:
         ),
         pytest.param(
             lambda: AnnData(np.ones((2, 2)))[:1].X,
-            np.ndarray,  # reductions return 0-d arrays
+            np.ndarray
+            if anndata_version < Version("0.14")  # reductions return 0-d arrays
+            else ArrayView,
             id="anndata-view",
         ),
     ],
