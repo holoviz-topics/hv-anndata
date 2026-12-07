@@ -151,7 +151,7 @@ filterwarnings = [
   # mudata uses `DataFrame.drop(inplace=True)`, deprecated in pandas 3.1
   "ignore:The inplace keyword in DataFrame.drop is deprecated:pandas.errors.Pandas4Warning",
   # triggered in holoviews
-  "ignore:Dataset.to_array is deprecated",
+  "ignore:Dataset.to_array is deprecated::holoviews",
 ]
 strict = true
 testpaths = [ "src", "tests" ]
