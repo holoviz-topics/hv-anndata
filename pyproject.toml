@@ -23,7 +23,7 @@ dependencies = [
   "numpy",
   "pandas",
 ]
-optional-dependencies.mudata = [ "mudata>=0.3.10" ]
+optional-dependencies.mudata = [ "array-api-compat", "marray", "mudata>=0.4" ]
 optional-dependencies.panel = [
   "bokeh",
   "datashader",
@@ -36,15 +36,16 @@ optional-dependencies.panel = [
 dev = [ { include-group = "test" } ]
 test = [
   "dask[array]",
-  "mudata>=0.3.10",
+  "hv-anndata[mudata]",
   "nbformat-types",
+  "packaging",
   "plotly",
   # for VS Code’s coverage function (not needed for `hatch test -c`)
   "pytest-cov",
   "scanpy[scanpy2,scrublet]>=1.13.0a1,!=1.13.0a2",
 ]
 docs = [
-  "hv-anndata[panel]",
+  "hv-anndata[mudata,panel]",
   "ipykernel",
   "ipywidgets",
   "jupyter-bokeh",
@@ -149,8 +150,8 @@ filterwarnings = [
   "ignore:The '(mode.chained_assignment|future.infer_string)' option is deprecated:pandas.errors.Pandas4Warning",
   # mudata uses `DataFrame.drop(inplace=True)`, deprecated in pandas 3.1
   "ignore:The inplace keyword in DataFrame.drop is deprecated:pandas.errors.Pandas4Warning",
-  # holoviews' shade operation calls `Dataset.to_array`, deprecated in xarray 2026.12
-  "ignore:Dataset.to_array is deprecated:FutureWarning",
+  # holoviews’ shade operation calls `Dataset.to_array`, deprecated in xarray 2026.12
+  "ignore:Dataset.to_array is deprecated:FutureWarning:holoviews",
 ]
 strict = true
 testpaths = [ "src", "tests" ]
