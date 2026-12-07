@@ -9,6 +9,7 @@
    :toctree: .
 
    A
+   MA
    AdDim
    AnnDataInterface
    Dims
