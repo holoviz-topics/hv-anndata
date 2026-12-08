@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
     import scipy.sparse as sp
     from holoviews.plotting import Renderer
-    from numpy.typing import ArrayLike
+    from numpy.typing import ArrayLike, NDArray
 
     from hv_anndata._ref import AdDim
 
@@ -74,11 +74,6 @@ def adata_or_mudata(request: pytest.FixtureRequest, adata: AnnData) -> AnnData |
             lambda ad: hv.HeatMap(ad, [A.obs.index, A.var.index], A.X[:, :]),
             ("obs", "var"),
             id="heatmap-X",
-        ),
-        pytest.param(
-            lambda ad: hv.Image(ad, [A.var.index, A.obs.index], A.X[:, :]),
-            ("var", "obs"),
-            id="image-X",
         ),
         # TODO: obsm heatmap?  # ruff:ignore[missing-todo-link]
         pytest.param(
@@ -451,3 +446,110 @@ def test_gridded_ax(
 
     assert values.shape == (adata.shape[::-1] if transposed else adata.shape)
     npt.assert_equal(values, np.transpose(expected) if transposed else expected)
+
+
+@pytest.mark.parametrize(
+    "transposed", [True, False], ids=["transposed", "not_transposed"]
+)
+@pytest.mark.parametrize(
+    ("obs", "var"),
+    [
+        pytest.param(slice(1, 3), slice(None, 2), id="slices"),
+        pytest.param([0, 3], [1], id="lists"),
+        pytest.param(np.array([True, False, True, False]), slice(None), id="mask-obs"),
+        pytest.param(slice(None), np.array([False, True]), id="mask-var"),
+        pytest.param(2, 1, id="scalars"),
+        pytest.param(np.array(2), np.array(1), id="0d-arrays"),
+    ],
+)
+def test_ndloc(
+    *,
+    obs: slice | list[int] | NDArray[np.bool] | NDArray[np.intp] | int,
+    var: slice | list[int] | NDArray[np.bool] | NDArray[np.intp] | int,
+    transposed: bool,
+) -> None:
+    adata = AnnData(np.arange(8).reshape((4, 2)))
+    kdims = [A.obs.index, A.var.index] if transposed else [A.var.index, A.obs.index]
+    ds = hv.Dataset(adata, kdims, [A.X[:, :]])
+    assert ds.interface is AnnDataGriddedInterface
+
+    # ndloc indices are in array order, i.e. reverse kdim order
+    res = ds.ndloc[(var, obs) if transposed else (obs, var)]
+
+    if not isinstance(res, hv.Dataset):
+        assert res == adata.X[obs, var]
+        return
+    assert res.interface is AnnDataGriddedInterface
+    expected = adata[obs, var]
+    pd.testing.assert_index_equal(res.data.obs_names, expected.obs_names)
+    pd.testing.assert_index_equal(res.data.var_names, expected.var_names)
+
+
+@pytest.mark.parametrize(
+    ("kdims", "vdim", "indices", "err_msg_pat"),
+    [
+        pytest.param(
+            [A.var.index, A.obs.index],
+            A.X[:, :],
+            np.s_[1:3, :2, 5],
+            r"Too many indices",
+            id="too-many",
+        ),
+        pytest.param(
+            [A.var.index, A.var.index],
+            A.varp["cons"][:, :],
+            np.s_[1:3,],
+            r"not supported on pairwise",
+            id="pairwise",
+        ),
+    ],
+)
+def test_ndloc_errors(
+    kdims: list[AdDim], vdim: AdDim, indices: tuple[object, ...], err_msg_pat: str
+) -> None:
+    adata = AnnData(np.arange(8).reshape((4, 2)), varp=dict(cons=np.eye(2)))
+    ds = hv.Dataset(adata, kdims, [vdim])
+    with pytest.raises(IndexError, match=err_msg_pat):
+        ds.ndloc[indices]
+
+
+# TODO: https://github.com/holoviz/holoviews/issues/7180
+@pytest.mark.filterwarnings(
+    r"ignore:Probably comparing to a dimension:DeprecationWarning"
+)
+@pytest.mark.parametrize(
+    ("ndloc", "idx"),
+    [
+        pytest.param(None, np.s_[:2, :3], id="slice-from-0"),
+        pytest.param(None, np.s_[2:4, 1:3], id="slice-offset"),
+        pytest.param(None, np.s_[1, :], id="column"),
+        pytest.param(None, np.s_[:, 2], id="row"),
+        pytest.param(None, np.s_[1, 2], id="scalar"),
+        pytest.param(np.s_[1:4, 1:], np.s_[1, 1], id="ndloc-keeps-coords"),
+    ],
+)
+def test_image_matches_native(
+    ndloc: tuple[object, ...] | None, idx: tuple[object, ...]
+) -> None:
+    x = np.arange(20).reshape((5, 4))
+    native = hv.Image((np.arange(4), np.arange(5), x))
+    adata = AnnData(
+        x,
+        obs=pd.DataFrame(dict(y=np.arange(5)), index=pd.RangeIndex(5).astype(str)),
+        var=pd.DataFrame(dict(x=np.arange(4)), index=pd.RangeIndex(4).astype(str)),
+    )
+    img = hv.Image(adata, [A.var["x"], A.obs["y"]], [A.X[:, :]])
+    assert img.interface is AnnDataGriddedInterface
+
+    expected, res = (
+        (i if ndloc is None else i.ndloc[ndloc])[idx] for i in (native, img)
+    )
+
+    if not isinstance(expected, hv.Dataset):
+        assert res == expected
+        return
+    assert isinstance(res, hv.Dataset)
+    assert res.interface is AnnDataGriddedInterface
+    npt.assert_array_equal(
+        res.dimension_values(2, flat=False), expected.dimension_values(2, flat=False)
+    )
