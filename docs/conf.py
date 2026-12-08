@@ -39,10 +39,12 @@ suppress_warnings = [
 intersphinx_mapping = intersphinx("scanpy") | dict(
     holoviews=("https://holoviews.org/", None),
     panel=("https://panel.holoviz.org/", None),
+    param=("https://param.holoviz.org/", None),
 )
 
-# Param documents Parameter under its public name, not its defining module.
-nitpick_ignore = [("py:class", "param.parameterized.Parameter")]
+xref_overrides = {
+    "param.parameterized.Parameter": "param.Parameter",
+}
 
 always_use_bars_union = True
 typehints_defaults = "comma"
