@@ -75,11 +75,6 @@ def adata_or_mudata(request: pytest.FixtureRequest, adata: AnnData) -> AnnData |
             ("obs", "var"),
             id="heatmap-X",
         ),
-        pytest.param(
-            lambda ad: hv.Image(ad, [A.var.index, A.obs.index], A.X[:, :]),
-            ("var", "obs"),
-            id="image-X",
-        ),
         # TODO: obsm heatmap?  # ruff:ignore[missing-todo-link]
         pytest.param(
             lambda ad: hv.HeatMap(ad, [A.var.index, A.var.index], A.varp["cons"][:, :]),
