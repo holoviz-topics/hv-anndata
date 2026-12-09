@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import panel as pn
 import pytest
-from bokeh.models import Text
+from bokeh.models import Legend, Text
 from holoviews.operation.datashader import dynspread, rasterize
 from holoviews.plotting.bokeh.callbacks import PlotSizeCallback
 
@@ -22,6 +22,8 @@ from hv_anndata.plotting.manifoldmap import CAT_CMAPS, CONT_CMAPS, LABEL_COLORS
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from unittest.mock import Mock
+
+    from hv_anndata.plotting.manifoldmap import DrawerDismiss
 
 
 @pytest.fixture
@@ -571,3 +573,151 @@ def test_manifoldmap_collapsible_size_stream_reaches_the_rendered_plot(
 
     mm._size.event(width=200)
     assert not mm.show_widgets
+
+
+def _drawer_parts(
+    layout: pn.Column,
+) -> tuple[pn.viewable.Viewable, pn.ui.Drawer, pn.ui.ToggleIcon, DrawerDismiss]:
+    plot, drawer, toggle, dismiss = layout
+    return plot, drawer, toggle, dismiss
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_controls_sit_beside_the_plot_by_default(
+    sadata: ad.AnnData,
+) -> None:
+    mm = ManifoldMap(adata=sadata)
+
+    layout = mm.__panel__()
+
+    assert mm.controls == "side"
+    assert isinstance(layout, pn.Row)
+    assert not any(isinstance(item, pn.ui.Drawer) for item in layout)
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_drawer_gives_the_plot_the_whole_map(sadata: ad.AnnData) -> None:
+    mm = ManifoldMap(adata=sadata, controls="drawer", sizing_mode="stretch_both")
+
+    layout = mm.__panel__()
+
+    plot, drawer, toggle, _ = _drawer_parts(layout)
+    assert layout.sizing_mode == "stretch_both"
+    assert layout.min_width == mm.width
+    assert plot.sizing_mode == "stretch_both"
+    # Inline and absolutely positioned, it covers the plot rather than the page.
+    assert drawer.inline
+    assert drawer.styles["position"] == "absolute"
+    assert not drawer.open
+    _, controls = drawer
+    assert isinstance(controls, pn.ui.Paper)
+    assert controls.elevation == 0
+    assert not toggle.value
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+@pytest.mark.parametrize(
+    ("responsive", "expected"),
+    [
+        pytest.param(True, {"sizing_mode": "stretch_width"}, id="responsive"),
+        pytest.param(False, {"width": 300}, id="fixed"),
+    ],
+)
+def test_manifoldmap_drawer_without_stretching_has_the_plot_size(
+    sadata: ad.AnnData, *, responsive: bool, expected: dict[str, object]
+) -> None:
+    mm = ManifoldMap(adata=sadata, controls="drawer", responsive=responsive)
+
+    layout = mm.__panel__()
+
+    assert layout.height == mm.height
+    for name, value in expected.items():
+        assert getattr(layout, name) == value
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_drawer_opens_from_the_map(sadata: ad.AnnData) -> None:
+    mm = ManifoldMap(adata=sadata, controls="drawer")
+    _, drawer, toggle, dismiss = _drawer_parts(mm.__panel__())
+
+    toggle.value = True
+
+    assert mm.drawer_open
+    assert drawer.open
+    assert dismiss.open
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+@pytest.mark.parametrize("closer", ["drawer", "dismiss"])
+def test_manifoldmap_drawer_closed_in_the_browser_closes_the_map_drawer(
+    sadata: ad.AnnData, closer: str
+) -> None:
+    mm = ManifoldMap(adata=sadata, controls="drawer", drawer_open=True)
+    _, drawer, toggle, dismiss = _drawer_parts(mm.__panel__())
+
+    {"drawer": drawer, "dismiss": dismiss}[closer].open = False
+
+    assert not mm.drawer_open
+    assert not drawer.open
+    assert not dismiss.open
+    assert not toggle.value
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_drawer_keeps_clicks_on_its_own_elements(
+    sadata: ad.AnnData,
+) -> None:
+    other = ManifoldMap(adata=sadata, controls="drawer")
+    mm = ManifoldMap(adata=sadata, controls="drawer")
+
+    _, drawer, toggle, dismiss = _drawer_parts(mm.__panel__())
+    _, _, _, other_dismiss = _drawer_parts(other.__panel__())
+
+    assert dismiss.keep in drawer.css_classes
+    assert dismiss.keep in toggle.css_classes
+    # Clicks in one map's drawer still close the drawer of another.
+    assert dismiss.keep != other_dismiss.keep
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_drawer_hides_with_the_widgets(sadata: ad.AnnData) -> None:
+    mm = ManifoldMap(adata=sadata, controls="drawer")
+    _, drawer, toggle, _ = _drawer_parts(mm.__panel__())
+
+    mm.show_widgets = False
+
+    assert not drawer.visible
+    assert not toggle.visible
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_drawer_follows_the_theme_of_its_controls(
+    sadata: ad.AnnData,
+) -> None:
+    mm = ManifoldMap(adata=sadata, controls="drawer")
+    _, drawer, _, _ = _drawer_parts(mm.__panel__())
+    _, controls = drawer
+
+    controls.dark_theme = True
+
+    assert mm.dark_theme
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
+@pytest.mark.parametrize(
+    ("position", "side"), [("bottom", "below"), ("top", "above"), ("right", "right")]
+)
+def test_manifoldmap_legend_can_sit_outside_the_plot(
+    sadata: ad.AnnData, position: str, side: str
+) -> None:
+    mm = ManifoldMap(
+        adata=sadata,
+        color_by="cell_type",
+        datashade=True,
+        legend_position=position,
+        ls=hv.link_selections.instance(),
+    )
+
+    fig = hv.render(mm._plot_view())
+
+    assert any(isinstance(item, Legend) for item in getattr(fig, side))
