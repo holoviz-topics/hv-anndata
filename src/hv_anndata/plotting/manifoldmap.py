@@ -13,7 +13,6 @@ import holoviews.operation.datashader as hd
 import numpy as np
 import pandas as pd
 import panel as pn
-import panel_material_ui as pmui
 import param
 from bokeh.models.tools import BoxSelectTool, LassoSelectTool
 from holoviews.selection import link_selections
@@ -513,7 +512,7 @@ class ManifoldMap(pn.viewable.Viewer):
     )
     framed: bool = param.Boolean(  # type: ignore[assignment]
         default=True,
-        doc="Whether to draw a border around the controls",
+        doc="Whether to show the controls on a raised surface",
     )
     collapsible: bool = param.Boolean(  # type: ignore[assignment]
         default=False,
@@ -767,10 +766,10 @@ class ManifoldMap(pn.viewable.Viewer):
         dr_label = self.get_reduction_label(dr_key)
 
         if not color_by:
-            return pmui.pane.Typography("Please select a variable to color by.")
+            return pn.ui.Typography("Please select a variable to color by.")
 
         if x_value == y_value:
-            return pmui.pane.Typography(
+            return pn.ui.Typography(
                 "Please select different dimensions for X and Y axes."
             )
 
@@ -779,7 +778,7 @@ class ManifoldMap(pn.viewable.Viewer):
             x_dim = self._dim_index(dr_label, x_value)
             y_dim = self._dim_index(dr_label, y_value)
         except (ValueError, AttributeError):
-            return pmui.pane.Typography(
+            return pn.ui.Typography(
                 f"Error parsing dimensions. "
                 f"Make sure to select valid {dr_label} dimensions."
             )
@@ -860,116 +859,77 @@ class ManifoldMap(pn.viewable.Viewer):
         The assembled panel application
 
         """
-        # Widgets
-        color_by_dim = pmui.widgets.RadioButtonGroup.from_param(
-            self.param.color_by_dim,
-            sizing_mode="stretch_width",
-        )
-        color = pmui.widgets.AutocompleteInput.from_param(
-            self.param.color_by,
-            label="",
-            min_characters=0,
-            search_strategy="includes",
-            case_sensitive=False,
-            description="",
-            sizing_mode="stretch_width",
-        )
-        stylesheet = """
-        label {
-            color: var(--mui-palette-text-secondary, rgba(0, 0, 0, 0.6));
-        }
-        .bk-input {
-            border-color: var(--mui-palette-divider, #ccc);
-            height: 48px;
-        }
-        .bk-input:hover {
-            border: 1px solid var(--mui-palette-text-primary, rgba(0, 0, 0, 0.87))
-                !important;
-        }
-        """
-        colormap = pn.widgets.ColorMap.from_param(
-            self.param.colormap,
-            stylesheets=[stylesheet],
-            sizing_mode="stretch_width",
-        )
         layout = self._layout()
-        # Create widget box in a Bokeh pn.Column so the Bokeh ColorMap isn't a
-        # child of a React subtree (React tears out its DOM on mount). The
-        # selectors use AutocompleteInput rather than Select: pmui's Select
-        # renders its dropdown in an MUI portal that mis-anchors to the top-left
-        # inside a Bokeh layout, whereas AutocompleteInput anchors correctly.
-        select_kw = dict(
-            min_characters=0,
-            search_strategy="includes",
-            case_sensitive=False,
-            description="",
-            sizing_mode="stretch_width",
-        )
-        widgets = pn.Column(
-            pmui.widgets.AutocompleteInput.from_param(
-                self.param.reduction, **select_kw
+        select_kw = dict(description="", sizing_mode="stretch_width")
+        controls = pn.ui.Paper(
+            pn.ui.Select.from_param(self.param.reduction, **select_kw),
+            pn.ui.Select.from_param(self.param.x_axis, **select_kw),
+            pn.ui.Select.from_param(self.param.y_axis, **select_kw),
+            pn.ui.RadioButtonGroup.from_param(
+                self.param.color_by_dim, sizing_mode="stretch_width"
             ),
-            pmui.widgets.AutocompleteInput.from_param(self.param.x_axis, **select_kw),
-            pmui.widgets.AutocompleteInput.from_param(self.param.y_axis, **select_kw),
-            color_by_dim,
-            color,
-            colormap,
-            pmui.widgets.Checkbox.from_param(
+            pn.ui.AutocompleteInput.from_param(
+                self.param.color_by,
+                label="",
+                min_characters=0,
+                search_strategy="includes",
+                case_sensitive=False,
+                **select_kw,
+            ),
+            pn.ui.ColorMap.from_param(self.param.colormap, **select_kw),
+            pn.ui.Checkbox.from_param(
                 self.param.datashade,
                 description="Whether to enable rasterizing with Datashader",
                 sizing_mode="stretch_width",
             ),
-            pmui.widgets.Checkbox.from_param(
+            pn.ui.Checkbox.from_param(
                 self.param.show_labels,
                 description="Overlay labels for categorical coloring",
                 sizing_mode="stretch_width",
                 visible=self.param._categorical,  # ruff:ignore[private-member-access]
             ),
-            pmui.Details(
-                pmui.widgets.AutocompleteInput.from_param(
-                    self.param.legend_position, **select_kw
-                ),
-                pn.widgets.FloatSlider.from_param(
+            # Flat, so the Paper's elevation is the only frame.
+            pn.ui.Details(
+                pn.ui.Select.from_param(self.param.legend_position, **select_kw),
+                pn.ui.FloatSlider.from_param(
                     self.param.legend_alpha,
                     name="Legend Opacity",
                     sizing_mode="stretch_width",
                     value_throttled=self.param.legend_alpha,
                 ),
-                pmui.widgets.IntSlider.from_param(
+                pn.ui.IntSlider.from_param(
                     self.param.legend_font_size,
                     name="Font Size (pt)",
                     sizing_mode="stretch_width",
                     value_throttled=self.param.legend_font_size,
                 ),
-                pmui.widgets.IntSlider.from_param(
+                pn.ui.IntSlider.from_param(
                     self.param.legend_ncols,
                     sizing_mode="stretch_width",
                     value_throttled=self.param.legend_ncols,
                 ),
                 title="Legend Options",
+                elevation=0,
+                raised=False,
+                sx={"& .details-header": {"backgroundColor": "transparent"}},
                 sizing_mode="stretch_width",
                 visible=self.param._categorical,  # ruff:ignore[private-member-access]
-                **layout["details"],
             ),
+            elevation=1 if self.framed else 0,
+            # margin=0 is the default, which the design replaces with 10 px.
+            margin=(0, 0),
             visible=self.param.show_widgets,
-            styles=(
-                {
-                    "border": "1px solid var(--mui-palette-divider, #e3e3e3)",
-                    "border-radius": "4px",
-                }
-                if self.framed
-                else {}
-            ),
-            **layout["widgets"],
+            **layout["controls"],
         )
-        # pmui components sync the page's theme, so follow it through one.
+        # pmui components sync the page's theme, so the plot follows it
+        # through the controls.
         if self._follow_theme:
-            color_by_dim.param.watch(
+            controls.param.watch(
                 lambda event: self._sync_page_theme(dark=event.new), "dark_theme"
             )
-        items = [widgets, pn.panel(self._plot_view, **layout["plot"])]
+        items = [controls, pn.panel(self._plot_view, **layout["plot"])]
         if self.collapsible:
-            toggle = pmui.ToggleIcon.from_param(
+            toggle = pn.ui.ToggleIcon.from_param(
                 self.param.show_widgets,
                 icon="tune",
                 active_icon="tune",
@@ -983,15 +943,15 @@ class ManifoldMap(pn.viewable.Viewer):
     def _layout(self) -> dict[str, dict[str, Any]]:
         if self.sizing_mode == "stretch_both":
             return {
-                "widgets": dict(
+                # The Paper scrolls itself, so its shadow isn't clipped.
+                "controls": dict(
                     width=self._controls_width,
                     sizing_mode="stretch_height",
-                    scroll="y-auto",
+                    sx={"overflowY": "auto"},
                 ),
                 "plot": dict(sizing_mode="stretch_both"),
                 # Panel would count the controls in the minimum even when hidden.
                 "row": dict(sizing_mode="stretch_both", min_width=self.width),
-                "details": self._details_style(),
             }
         # Collapsing adds the controls' width back, so it has to be fixed then.
         width = (
@@ -1000,20 +960,10 @@ class ManifoldMap(pn.viewable.Viewer):
             else dict(sizing_mode="stretch_width", max_width=self._controls_width)
         )
         return {
-            "widgets": dict(**width, min_height=590),
+            "controls": dict(**width, min_height=590),
             "plot": {},
             "row": dict(height_policy="auto"),
-            "details": self._details_style(),
         }
-
-    def _details_style(self) -> dict[str, Any]:
-        if self.framed:
-            return {}
-        return dict(
-            elevation=0,
-            raised=False,
-            sx={"& .details-header": {"backgroundColor": "transparent"}},
-        )
 
     def _on_plot_size(self, width: int | None = None, **_: object) -> None:
         if not self.collapsible or not width:

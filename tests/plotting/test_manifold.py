@@ -10,7 +10,6 @@ import holoviews as hv
 import numpy as np
 import pandas as pd
 import panel as pn
-import panel_material_ui as pmui
 import pytest
 from bokeh.models import Text
 from holoviews.operation.datashader import dynspread, rasterize
@@ -191,7 +190,7 @@ def test_manifoldmap_create_plot_invalid_dimension_label(sadata: ad.AnnData) -> 
         cmap=None,
     )
 
-    assert isinstance(result, pmui.pane.Typography)
+    assert isinstance(result, pn.ui.Typography)
     assert "Error parsing dimensions" in result.object
 
 
@@ -360,7 +359,7 @@ def test_manifoldmap_create_plot_no_color_by(
         cmap=None,
     )
 
-    assert isinstance(result, pmui.pane.Typography)
+    assert isinstance(result, pn.ui.Typography)
     assert "select a variable to color by" in result.object
 
 
@@ -372,7 +371,7 @@ def test_manifoldmap_plot_view_skips_opts_for_error_pane(sadata: ad.AnnData) -> 
     see #161.
     """
     mm = ManifoldMap(adata=sadata)
-    error_pane = pmui.pane.Typography("boom")
+    error_pane = pn.ui.Typography("boom")
     mm.create_plot = lambda **_: error_pane
 
     plot = mm._plot_view()
@@ -429,38 +428,38 @@ def test_manifoldmap_dark_theme_defaults_to_the_page_theme(
 
 
 @pytest.mark.usefixtures("bokeh_renderer")
-def test_manifoldmap_follows_the_theme_of_its_widgets(sadata: ad.AnnData) -> None:
+def test_manifoldmap_follows_the_theme_of_its_controls(sadata: ad.AnnData) -> None:
     mm = ManifoldMap(adata=sadata)
     layout = mm.__panel__()
-    widget = next(w for w in layout[0] if isinstance(w, pmui.widgets.RadioButtonGroup))
+    controls = layout[0]
 
-    widget.dark_theme = True
+    controls.dark_theme = True
 
     assert mm.dark_theme
 
 
 @pytest.mark.usefixtures("bokeh_renderer")
-def test_manifoldmap_with_an_explicit_theme_ignores_its_widgets(
+def test_manifoldmap_with_an_explicit_theme_ignores_its_controls(
     sadata: ad.AnnData,
 ) -> None:
     mm = ManifoldMap(adata=sadata, dark_theme=False)
     layout = mm.__panel__()
-    widget = next(w for w in layout[0] if isinstance(w, pmui.widgets.RadioButtonGroup))
+    controls = layout[0]
 
-    widget.dark_theme = True
+    controls.dark_theme = True
 
     assert not mm.dark_theme
 
 
 @pytest.mark.usefixtures("bokeh_renderer")
-def test_manifoldmap_set_theme_stops_following_its_widgets(sadata: ad.AnnData) -> None:
+def test_manifoldmap_set_theme_stops_following_its_controls(sadata: ad.AnnData) -> None:
     mm = ManifoldMap(adata=sadata)
     layout = mm.__panel__()
-    widget = next(w for w in layout[0] if isinstance(w, pmui.widgets.RadioButtonGroup))
+    controls = layout[0]
 
     mm.dark_theme = True
-    widget.dark_theme = True
-    widget.dark_theme = False
+    controls.dark_theme = True
+    controls.dark_theme = False
 
     assert mm.dark_theme
 
@@ -471,9 +470,10 @@ def test_manifoldmap_layout_by_default_sizes_to_the_controls(
 ) -> None:
     layout = ManifoldMap(adata=sadata).__panel__()
 
-    widgets = layout[0]
-    assert widgets.min_height == 590
-    assert "border" in widgets.styles
+    controls = layout[0]
+    assert isinstance(controls, pn.ui.Paper)
+    assert controls.min_height == 590
+    assert controls.elevation == 1
 
 
 @pytest.mark.usefixtures("bokeh_renderer")
@@ -482,14 +482,14 @@ def test_manifoldmap_stretch_both_fills_its_container(sadata: ad.AnnData) -> Non
 
     layout = mm.__panel__()
 
-    widgets, plot = layout
+    controls, plot = layout
     assert layout.sizing_mode == "stretch_both"
     assert layout.min_width == mm.width
-    assert widgets.sizing_mode == "stretch_height"
-    assert widgets.min_height is None
-    assert widgets.scroll == "y-auto"
-    assert widgets.styles == {}
-    details = next(w for w in widgets if isinstance(w, pmui.Details))
+    assert controls.sizing_mode == "stretch_height"
+    assert controls.min_height is None
+    assert controls.sx == {"overflowY": "auto"}
+    assert controls.elevation == 0
+    details = next(w for w in controls if isinstance(w, pn.ui.Details))
     assert details.elevation == 0
     assert plot.sizing_mode == "stretch_both"
 
@@ -500,14 +500,14 @@ def test_manifoldmap_collapsible_toggle_shows_and_hides_the_controls(
 ) -> None:
     mm = ManifoldMap(adata=sadata, sizing_mode="stretch_both", collapsible=True)
 
-    rail, widgets, _ = mm.__panel__()
+    rail, controls, _ = mm.__panel__()
     toggle = rail[0]
-    assert isinstance(toggle, pmui.widgets.ToggleIcon)
+    assert isinstance(toggle, pn.ui.ToggleIcon)
 
     toggle.value = False
 
     assert not mm.show_widgets
-    assert not widgets.visible
+    assert not controls.visible
 
 
 @pytest.mark.parametrize(

@@ -27,8 +27,8 @@ optional-dependencies.mudata = [ "array-api-compat", "marray", "mudata>=0.4" ]
 optional-dependencies.panel = [
   "bokeh",
   "datashader",
-  "panel",
-  "panel-material-ui>=0.4",
+  "panel>=1.10",
+  "panel-material-ui>=0.16.6",
   "param",
 ]
 
