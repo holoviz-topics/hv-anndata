@@ -53,7 +53,9 @@ def adata() -> Iterator[ad.AnnData]:
     unregister()
 
 
-def _serve(page: Page, adata: ad.AnnData) -> tuple[ManifoldMap, Locator]:
+def _serve(
+    page: Page, adata: ad.AnnData, *above: pn.viewable.Viewable
+) -> tuple[ManifoldMap, Locator]:
     hv.extension("bokeh")
     mm = ManifoldMap(
         adata=adata,
@@ -62,7 +64,7 @@ def _serve(page: Page, adata: ad.AnnData) -> tuple[ManifoldMap, Locator]:
         color_by="cell_type",
         ls=hv.link_selections.instance(),
     )
-    serve_component(page, pn.Column(mm, width=WIDTH, height=HEIGHT))
+    serve_component(page, pn.Column(*above, mm, width=WIDTH, height=HEIGHT))
     canvas = page.locator(".bk-Canvas").first
     expect(canvas).to_be_visible(timeout=20_000)
     return mm, canvas
@@ -113,5 +115,21 @@ def test_drawer_stays_open_while_picking_from_its_menus(
     page.get_by_role("option", name="batch").click()
 
     wait_until(lambda: mm.color_by == "batch", page)
+    expect(controls).to_be_visible()
+    assert mm.drawer_open
+
+
+def test_escape_outside_the_map_leaves_the_drawer_open(
+    page: Page, adata: ad.AnnData
+) -> None:
+    mm, _ = _serve(page, adata, pn.widgets.TextInput(placeholder="Elsewhere"))
+    _toggle(page).click()
+    controls = page.get_by_text("Large Data Rendering")
+    expect(controls).to_be_visible()
+
+    page.get_by_placeholder("Elsewhere").focus()
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+
     expect(controls).to_be_visible()
     assert mm.drawer_open

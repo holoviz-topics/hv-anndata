@@ -367,10 +367,12 @@ def _apply_categorical_datashading(
 
 
 class DrawerDismiss(JSComponent):
-    """Closes a drawer on Escape or a click outside the elements it keeps."""
+    """Closes a drawer on Escape or a click outside the elements it keeps.
 
-    # Not private: Bokeh leaves models named with a leading underscore out of
-    # the document, so the browser couldn't resolve it.
+    Used by ManifoldMap's controls drawer and not meant as API. It isn't
+    private because Bokeh leaves models named with a leading underscore out
+    of the document, so the browser couldn't resolve it.
+    """
 
     open = param.Boolean(default=False)
 
@@ -388,9 +390,13 @@ class DrawerDismiss(JSComponent):
         if ([model.keep, ...POPUPS].some((cls) => within(path, cls))) { return }
         model.open = false
       }
-      // Menus stop the Escape that closes them, so it doesn't reach the document.
+      // Menus stop the Escape that closes them, so it doesn't reach the
+      // document. Escape in an unrelated dialog or input leaves it open.
       const on_key = (event) => {
-        if (model.open && event.key === "Escape") { model.open = false }
+        if (!model.open || event.key !== "Escape") { return }
+        const path = event.composedPath()
+        const unfocused = [document.body, document.documentElement].includes(path[0])
+        if (unfocused || within(path, model.keep)) { model.open = false }
       }
       document.addEventListener("pointerdown", on_down, true)
       document.addEventListener("keydown", on_key)
@@ -569,7 +575,7 @@ class ManifoldMap(pn.viewable.Viewer):
     )
     framed: bool = param.Boolean(  # type: ignore[assignment]
         default=True,
-        doc="Whether to show the controls on a raised surface",
+        doc='Whether to show the controls on a raised surface, with controls="side"',
     )
     collapsible: bool = param.Boolean(  # type: ignore[assignment]
         default=False,
@@ -589,8 +595,9 @@ class ManifoldMap(pn.viewable.Viewer):
         Where the controls go. With "side" they sit next to the plot; with
         "drawer" the plot takes the whole map and a button on it opens the
         controls in a drawer over its left edge, which closes again on a
-        click outside it or Escape. collapsible and collapse_width only apply
-        to "side".""",
+        click outside it or Escape. framed, collapsible and collapse_width
+        only apply to "side". It is read when the map is rendered, so changing
+        it afterwards only affects the next render.""",
     )
     drawer_open: bool = param.Boolean(  # type: ignore[assignment]
         default=False,
@@ -863,7 +870,7 @@ class ManifoldMap(pn.viewable.Viewer):
             title=f"{dr_label}.{color_by}",
             cmap=cmap,
             responsive=self.responsive,
-            streams=[*self.streams, self._size] if self.collapsible else self.streams,
+            streams=[*self.streams, self._size] if self._collapses else self.streams,
             ls=self.ls,
             labeller_opts=self.labeller_opts,
             label_color=self.param._label_color,  # ruff:ignore[private-member-access]
@@ -942,7 +949,7 @@ class ManifoldMap(pn.viewable.Viewer):
         if self.controls == "drawer":
             return self._drawer(controls, plot, **layout["row"])
         items = [controls, plot]
-        if self.collapsible:
+        if self._collapses:
             toggle = pn.ui.ToggleIcon.from_param(
                 self.param.show_widgets,
                 icon="tune",
@@ -1077,6 +1084,11 @@ class ManifoldMap(pn.viewable.Viewer):
             **params,
         )
 
+    @property
+    def _collapses(self) -> bool:
+        # The drawer already covers the plot, so only side controls collapse.
+        return self.collapsible and self.controls == "side"
+
     def _on_drawer_open(self, event: param.parameterized.Event) -> None:
         self.drawer_open = event.new
 
@@ -1121,7 +1133,7 @@ class ManifoldMap(pn.viewable.Viewer):
         # Collapsing adds the controls' width back, so it has to be fixed then.
         width = (
             dict(width=self._controls_width)
-            if self.collapsible
+            if self._collapses
             else dict(sizing_mode="stretch_width", max_width=self._controls_width)
         )
         return {
@@ -1133,7 +1145,7 @@ class ManifoldMap(pn.viewable.Viewer):
         }
 
     def _on_plot_size(self, width: int | None = None, **_: object) -> None:
-        if not self.collapsible or not width:
+        if not self._collapses or not width:
             return
         # Opening the controls narrows the plot by their width, so this stays
         # the same when they are toggled and only changes with the container.

@@ -636,6 +636,22 @@ def test_manifoldmap_drawer_without_stretching_has_the_plot_size(
 
 
 @pytest.mark.usefixtures("bokeh_renderer")
+def test_manifoldmap_drawer_ignores_collapsible_in_a_narrow_map(
+    sadata: ad.AnnData,
+) -> None:
+    mm = ManifoldMap(
+        adata=sadata, controls="drawer", collapsible=True, sizing_mode="stretch_both"
+    )
+    _, drawer, toggle, _ = _drawer_parts(mm.__panel__())
+
+    mm._size.event(width=250)
+
+    assert mm.show_widgets
+    assert drawer.visible
+    assert toggle.visible
+
+
+@pytest.mark.usefixtures("bokeh_renderer")
 def test_manifoldmap_drawer_opens_from_the_map(sadata: ad.AnnData) -> None:
     mm = ManifoldMap(adata=sadata, controls="drawer")
     _, drawer, toggle, dismiss = _drawer_parts(mm.__panel__())
