@@ -62,12 +62,12 @@ DEFAULT_VALUES = {
 }
 
 
-def param_formatter(  # ruff:ignore[too-many-positional-arguments]
-    app: Sphinx,  # ruff:ignore[unused-function-argument]
+def param_formatter(  # ruff:ignore[too-many-positional-parameters]
+    app: Sphinx,  # ruff:ignore[unused-function-parameter]
     what: Literal["module", "class", "exception", "function", "method", "attribute"],
-    name: str,  # ruff:ignore[unused-function-argument]
+    name: str,  # ruff:ignore[unused-function-parameter]
     obj: object,
-    options: _Options,  # ruff:ignore[unused-function-argument]
+    options: _Options,  # ruff:ignore[unused-function-parameter]
     lines: list[str],
 ) -> None:
     """Format parameter documentation."""
@@ -140,12 +140,12 @@ def _format_child(
     ]
 
 
-def param_skip(  # ruff:ignore[too-many-positional-arguments]
-    app: Sphinx,  # ruff:ignore[unused-function-argument]
+def param_skip(  # ruff:ignore[too-many-positional-parameters]
+    app: Sphinx,  # ruff:ignore[unused-function-parameter]
     what: Literal["module", "class", "exception", "function", "method", "attribute"],
-    name: str,  # ruff:ignore[unused-function-argument]
+    name: str,  # ruff:ignore[unused-function-parameter]
     obj: object,
-    skip: bool,  # ruff:ignore[boolean-type-hint-positional-argument]
+    skip: bool,  # ruff:ignore[boolean-annotated-positional-parameter]
     options: _Options,
 ) -> bool | None:
     """Skip undocumentable parameters."""

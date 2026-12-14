@@ -82,7 +82,7 @@ def _make_example_test(
         filename = f"<{name}[{backend}] docstring>"
         lines = code.splitlines(keepends=True)
         linecache.cache[filename] = (len(code), None, lines, filename)
-        exec(compile(code, filename, "exec"), {})  # ruff: ignore[exec-builtin]
+        exec(compile(code, filename, "exec"), {})  # ruff: ignore[exec]
 
     test.__name__ = test.__qualname__ = f"test_{name}"
     for mark in [

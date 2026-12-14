@@ -63,7 +63,7 @@ _DEFAULT_MAX_DOT_SIZE = 20
 _DEFAULT_STANDARD_SCALE = None
 
 
-def _prepare_data(  # ruff:ignore[complex-structure, too-many-branches, too-many-arguments, too-many-locals, too-many-statements]
+def _prepare_data(  # ruff:ignore[complex-structure, too-many-branches, too-many-parameters, too-many-locals, too-many-statements]
     adata: ad.AnnData,
     *,
     groupby: str = _DEFAULT_GROUPBY,
@@ -289,7 +289,7 @@ def _get_cat_obs(adata: ad.AnnData) -> list[str]:
     return sorted(categorical_obs)
 
 
-def create_dotmap_plot(  # ruff:ignore[too-many-arguments]
+def create_dotmap_plot(  # ruff:ignore[too-many-parameters]
     adata: ad.AnnData,
     *,
     groupby: str | None = _DEFAULT_GROUPBY,
@@ -588,7 +588,7 @@ class DotmapOp(Operation, DotmapParams):
     def _apply(
         self,
         element: Overlay | Element,
-        key: str | None = None,  # ruff:ignore[unused-method-argument]
+        key: str | None = None,  # ruff:ignore[unused-method-parameter]
     ) -> hv.Points:
         # We override ._apply instead of ._process to override the
         # tracking of the dataset and pipeline
