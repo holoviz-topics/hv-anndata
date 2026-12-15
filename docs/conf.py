@@ -39,7 +39,12 @@ suppress_warnings = [
 intersphinx_mapping = intersphinx("scanpy") | dict(
     holoviews=("https://holoviews.org/", None),
     panel=("https://panel.holoviz.org/", None),
+    param=("https://param.holoviz.org/", None),
 )
+
+xref_overrides = {
+    "param.parameterized.Parameter": "param.Parameter",
+}
 
 always_use_bars_union = True
 typehints_defaults = "comma"
