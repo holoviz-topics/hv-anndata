@@ -80,7 +80,7 @@ class AnnDataInterface(hv.core.Interface):
     @classmethod
     def init(
         cls,
-        eltype: hv.Element,  # ruff:ignore[unused-class-method-argument]
+        eltype: hv.Element,  # ruff:ignore[unused-class-method-parameter]
         data: AnnData,
         kdims: list[Dimension] | None,
         vdims: list[Dimension] | None,
@@ -157,7 +157,7 @@ class AnnDataInterface(hv.core.Interface):
         )
 
     @classmethod
-    def validate(cls, dataset: Dataset, vdims: bool = True) -> None:  # ruff:ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument]
+    def validate(cls, dataset: Dataset, vdims: bool = True) -> None:  # ruff:ignore[boolean-annotated-positional-parameter, boolean-positional-parameter-default]
         """Check if all dimensions (or key dimensions if `vdims==False`) are present."""
         dims = "all" if vdims else "key"
         not_found = [
@@ -265,8 +265,8 @@ class AnnDataInterface(hv.core.Interface):
     def reindex(
         cls,
         dataset: Dataset,
-        kdims: list[Dimension] | None = None,  # ruff:ignore[unused-class-method-argument]
-        vdims: list[Dimension] | None = None,  # ruff:ignore[unused-class-method-argument]
+        kdims: list[Dimension] | None = None,  # ruff:ignore[unused-class-method-parameter]
+        vdims: list[Dimension] | None = None,  # ruff:ignore[unused-class-method-parameter]
     ) -> AnnData:
         """Reindex the data (a no-op)."""
         return dataset.data
@@ -277,11 +277,11 @@ class AnnDataInterface(hv.core.Interface):
         data: Dataset,
         ref: Dimension | str,
         /,
-        expanded: bool = True,  # ruff:ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument, unused-class-method-argument]
-        flat: bool = True,  # ruff:ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument]
+        expanded: bool = True,  # ruff:ignore[boolean-annotated-positional-parameter, boolean-positional-parameter-default, unused-class-method-parameter]
+        flat: bool = True,  # ruff:ignore[boolean-annotated-positional-parameter, boolean-positional-parameter-default]
         *,
         compute: bool = True,
-        keep_index: bool = False,  # ruff:ignore[unused-class-method-argument]
+        keep_index: bool = False,  # ruff:ignore[unused-class-method-parameter]
     ) -> ValueType:
         """Retrieve values for a dimension."""
         ref = cls._dim(data, ref)
@@ -342,7 +342,7 @@ class AnnDataInterface(hv.core.Interface):
     def _iloc_2d(
         cls,
         dims: tuple[Literal["obs", "var"], ...],
-        rows: slice[int | None],  # ruff:ignore[unused-class-method-argument]
+        rows: slice[int | None],  # ruff:ignore[unused-class-method-parameter]
         cols: slice[None],
     ) -> tuple[slice[int | None], slice[int | None]] | None:
         """Validate indexing. Overridden in `AnnDataGriddedInterface`."""
@@ -374,7 +374,7 @@ class AnnDataInterface(hv.core.Interface):
     @classmethod
     def unpack_scalar(
         cls,
-        dataset: Dataset,  # ruff:ignore[unused-class-method-argument]
+        dataset: Dataset,  # ruff:ignore[unused-class-method-parameter]
         data: object,
     ) -> Any:  # ruff:ignore[any-type]
         """Unpacks scalar data if it is a DataFrame containing a single value."""
@@ -500,7 +500,7 @@ class AnnDataGriddedInterface(AnnDataInterface):
         dataset: Dataset,
         ref: Dimension | str,
         /,
-        ordered: bool = False,  # ruff:ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument]
+        ordered: bool = False,  # ruff:ignore[boolean-annotated-positional-parameter, boolean-positional-parameter-default]
         *,
         expanded: bool = False,
         edges: bool = False,
@@ -509,7 +509,7 @@ class AnnDataGriddedInterface(AnnDataInterface):
 
         Ordered ensures coordinates are in ascending order and expanded creates
         ND-array matching the dimensionality of the dataset.
-        """  # ruff:ignore[docstring-missing-returns]
+        """  # ruff:ignore[missing-docstring-returns-section]
         ref = cls._dim(dataset, ref)
         vdim = dataset.vdims[0]
         if expanded:
@@ -544,11 +544,11 @@ class AnnDataGriddedInterface(AnnDataInterface):
         cls,
         data: Dataset,
         ref: Dimension | str,
-        expanded: bool = True,  # ruff:ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument]
-        flat: bool = True,  # ruff:ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument]
+        expanded: bool = True,  # ruff:ignore[boolean-annotated-positional-parameter, boolean-positional-parameter-default]
+        flat: bool = True,  # ruff:ignore[boolean-annotated-positional-parameter, boolean-positional-parameter-default]
         *,
         compute: bool = True,
-        keep_index: bool = False,  # ruff:ignore[unused-class-method-argument]
+        keep_index: bool = False,  # ruff:ignore[unused-class-method-parameter]
     ) -> ValueType:
         """Retrieve values for a dimension."""
         ref = cls._dim(data, ref)
@@ -631,7 +631,7 @@ def _behaves_like_ndarray(cls: type[np.ndarray]) -> bool:
 
     E.g. anndata’s `ArrayView` returns 0-d arrays from reductions,
     which bokeh rejects as color ranges, and `np.matrix` stays 2D when flattened.
-    """  # ruff: ignore[docstring-missing-returns]
+    """  # ruff: ignore[missing-docstring-returns-section]
     probe = np.zeros((1, 1)).view(cls)
     return not isinstance(probe.min(), np.ndarray) and probe.flatten().ndim == 1
 

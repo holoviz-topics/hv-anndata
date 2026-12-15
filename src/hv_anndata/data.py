@@ -16,7 +16,7 @@ def pbmc68k_processed() -> AnnData:
 
     - ``.layers["counts"]`` instead of ``raw``.
     - UMAP computed.
-    """  # ruff:ignore[docstring-missing-returns]
+    """  # ruff:ignore[missing-docstring-returns-section]
     return _pbmc68k_processed().copy()
 
 
