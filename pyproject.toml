@@ -27,8 +27,8 @@ optional-dependencies.mudata = [ "array-api-compat", "marray", "mudata>=0.4" ]
 optional-dependencies.panel = [
   "bokeh",
   "datashader",
-  "panel",
-  "panel-material-ui>=0.4",
+  "panel>=1.10",
+  "panel-material-ui>=0.16.6",
   "param",
 ]
 
@@ -151,8 +151,8 @@ filterwarnings = [
   "ignore:The '(mode.chained_assignment|future.infer_string)' option is deprecated:pandas.errors.Pandas4Warning",
   # mudata uses `DataFrame.drop(inplace=True)`, deprecated in pandas 3.1
   "ignore:The inplace keyword in DataFrame.drop is deprecated:pandas.errors.Pandas4Warning",
-  # triggered in holoviews
-  "ignore:Dataset.to_array is deprecated::holoviews",
+  # holoviews’ shade operation calls `Dataset.to_array`, deprecated in xarray 2026.12
+  "ignore:Dataset.to_array is deprecated:FutureWarning:holoviews",
 ]
 strict = true
 testpaths = [ "src", "tests" ]
