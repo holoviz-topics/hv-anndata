@@ -16,6 +16,7 @@ import panel as pn
 import param
 from bokeh.models.tools import BoxSelectTool, LassoSelectTool
 from holoviews.selection import link_selections
+from panel.custom import JSComponent
 from panel.reactive import hold
 
 from hv_anndata import A
@@ -365,6 +366,59 @@ def _apply_categorical_datashading(
     )
 
 
+class DrawerDismiss(JSComponent):
+    """Closes a drawer on Escape or a click outside the elements it keeps.
+
+    Used by ManifoldMap's controls drawer and not meant as API. It isn't
+    private because Bokeh leaves models named with a leading underscore out
+    of the document, so the browser couldn't resolve it.
+    """
+
+    open = param.Boolean(default=False)
+
+    keep = param.String(doc="Class of the elements a click inside keeps it open")
+
+    # Menus of the controls render outside the drawer's elements.
+    _esm = """
+    const POPUPS = ["MuiPopover-root", "MuiPopper-root", "MuiModal-root"]
+
+    export function render({model}) {
+      const within = (path, cls) => path.some((el) => el.classList?.contains(cls))
+      const on_down = (event) => {
+        if (!model.open) { return }
+        const path = event.composedPath()
+        if ([model.keep, ...POPUPS].some((cls) => within(path, cls))) { return }
+        model.open = false
+      }
+      // Menus stop the Escape that closes them, so it doesn't reach the
+      // document. Escape in an unrelated dialog or input leaves it open.
+      const on_key = (event) => {
+        if (!model.open || event.key !== "Escape") { return }
+        const path = event.composedPath()
+        const unfocused = [document.body, document.documentElement].includes(path[0])
+        if (unfocused || within(path, model.keep)) { model.open = false }
+      }
+      document.addEventListener("pointerdown", on_down, true)
+      document.addEventListener("keydown", on_key)
+      model.on("remove", () => {
+        document.removeEventListener("pointerdown", on_down, true)
+        document.removeEventListener("keydown", on_key)
+      })
+    }
+    """
+
+    def __init__(self, **params: object) -> None:
+        """Create it without taking up space in the layout."""
+        params = {
+            "width": 0,
+            "height": 0,
+            "margin": 0,
+            "styles": {"position": "absolute"},
+            **params,
+        }
+        super().__init__(**params)
+
+
 class ManifoldMap(pn.viewable.Viewer):
     """Interactive manifold map application for exploring AnnData objects.
 
@@ -399,6 +453,11 @@ class ManifoldMap(pn.viewable.Viewer):
         Whether to show labels
     show_widgets
         Whether to show control widgets
+    controls
+        Where the controls go: "side" next to the plot (default) or "drawer",
+        in a drawer opened over the plot
+    drawer_open
+        Whether the controls drawer is open
     responsive
         Whether to make the plot size-responsive
     plot_opts
@@ -479,8 +538,12 @@ class ManifoldMap(pn.viewable.Viewer):
             "bottom_right",
             "right",
             "left",
+            "top",
+            "bottom",
         ],
-        doc="Bokeh legend position",
+        doc="""
+        Bokeh legend position: inside the plot, or with "right", "left",
+        "top" and "bottom" next to it.""",
     )
     legend_alpha: float = param.Number(  # type: ignore[assignment]
         default=0.6,
@@ -512,7 +575,7 @@ class ManifoldMap(pn.viewable.Viewer):
     )
     framed: bool = param.Boolean(  # type: ignore[assignment]
         default=True,
-        doc="Whether to show the controls on a raised surface",
+        doc='Whether to show the controls on a raised surface, with controls="side"',
     )
     collapsible: bool = param.Boolean(  # type: ignore[assignment]
         default=False,
@@ -524,6 +587,21 @@ class ManifoldMap(pn.viewable.Viewer):
         default=560,
         bounds=(0, None),
         doc="Width in pixels of the plot area and controls below which they hide",
+    )
+    controls: str = param.Selector(  # type: ignore[assignment]
+        default="side",
+        objects=["side", "drawer"],
+        doc="""
+        Where the controls go. With "side" they sit next to the plot; with
+        "drawer" the plot takes the whole map and a button on it opens the
+        controls in a drawer over its left edge, which closes again on a
+        click outside it or Escape. framed, collapsible and collapse_width
+        only apply to "side". It is read when the map is rendered, so changing
+        it afterwards only affects the next render.""",
+    )
+    drawer_open: bool = param.Boolean(  # type: ignore[assignment]
+        default=False,
+        doc='Whether the controls drawer is open, with controls="drawer"',
     )
     dark_theme: bool = param.Boolean(  # type: ignore[assignment]
         default=None,
@@ -792,7 +870,7 @@ class ManifoldMap(pn.viewable.Viewer):
             title=f"{dr_label}.{color_by}",
             cmap=cmap,
             responsive=self.responsive,
-            streams=[*self.streams, self._size] if self.collapsible else self.streams,
+            streams=[*self.streams, self._size] if self._collapses else self.streams,
             ls=self.ls,
             labeller_opts=self.labeller_opts,
             label_color=self.param._label_color,  # ruff:ignore[private-member-access]
@@ -860,8 +938,32 @@ class ManifoldMap(pn.viewable.Viewer):
 
         """
         layout = self._layout()
+        controls = self._controls(**layout["controls"])
+        # pmui components sync the page's theme, so the plot follows it
+        # through the controls.
+        if self._follow_theme:
+            controls.param.watch(
+                lambda event: self._sync_page_theme(dark=event.new), "dark_theme"
+            )
+        plot = pn.panel(self._plot_view, **layout["plot"])
+        if self.controls == "drawer":
+            return self._drawer(controls, plot, **layout["row"])
+        items = [controls, plot]
+        if self._collapses:
+            toggle = pn.ui.ToggleIcon.from_param(
+                self.param.show_widgets,
+                icon="tune",
+                active_icon="tune",
+                label="",
+                description="Show or hide the controls",
+                size="small",
+            )
+            items.insert(0, pn.Column(toggle, width=40, margin=(5, 0)))
+        return pn.Row(*items, **layout["row"])
+
+    def _controls(self, **params: object) -> pn.ui.Paper:
         select_kw = dict(description="", sizing_mode="stretch_width")
-        controls = pn.ui.Paper(
+        return pn.ui.Paper(
             pn.ui.Select.from_param(self.param.reduction, **select_kw),
             pn.ui.Select.from_param(self.param.x_axis, **select_kw),
             pn.ui.Select.from_param(self.param.y_axis, **select_kw),
@@ -915,39 +1017,114 @@ class ManifoldMap(pn.viewable.Viewer):
                 sizing_mode="stretch_width",
                 visible=self.param._categorical,  # ruff:ignore[private-member-access]
             ),
-            elevation=1 if self.framed else 0,
             # margin=0 is the default, which the design replaces with 10 px.
             margin=(0, 0),
-            visible=self.param.show_widgets,
-            **layout["controls"],
+            **params,
         )
-        # pmui components sync the page's theme, so the plot follows it
-        # through the controls.
-        if self._follow_theme:
-            controls.param.watch(
-                lambda event: self._sync_page_theme(dark=event.new), "dark_theme"
-            )
-        items = [controls, pn.panel(self._plot_view, **layout["plot"])]
-        if self.collapsible:
-            toggle = pn.ui.ToggleIcon.from_param(
-                self.param.show_widgets,
-                icon="tune",
-                active_icon="tune",
-                label="",
-                description="Show or hide the controls",
-                size="small",
-            )
-            items.insert(0, pn.Column(toggle, width=40, margin=(5, 0)))
-        return pn.Row(*items, **layout["row"])
+
+    def _drawer(
+        self, controls: pn.ui.Paper, plot: pn.viewable.Viewable, **params: object
+    ) -> pn.Column:
+        # Clicks inside the elements carrying this class don't close the drawer.
+        keep = f"manifoldmap-drawer-{id(self)}"
+        overlay = {"position": "absolute", "top": "0", "left": "0"}
+        # Stays at the top when the controls scroll, under the toggle.
+        header = pn.ui.Typography(
+            "Controls",
+            variant="subtitle1",
+            sizing_mode="stretch_width",
+            margin=(0, 0),
+            sx={"pl": "44px", "lineHeight": "40px"},
+            styles={
+                "position": "sticky",
+                "top": "0",
+                # Above the floating labels of the outlined inputs.
+                "z-index": "2",
+                "background": "var(--panel-surface-color)",
+            },
+        )
+        drawer = pn.ui.Drawer(
+            header,
+            controls,
+            anchor="left",
+            # Inline, the drawer is scoped to the map rather than the page, and
+            # positioned absolutely it covers the plot instead of pushing it.
+            inline=True,
+            variant="persistent",
+            open=self.param.drawer_open,
+            size=self._controls_width,
+            css_classes=[keep],
+            styles={**overlay, "height": "100%", "z-index": "2"},
+            # The inline drawer takes the height of its root, which has none.
+            stylesheets=[".drawer { height: 100%; }"],
+            visible=self.param.show_widgets,
+        )
+        toggle = pn.ui.ToggleIcon.from_param(
+            self.param.drawer_open,
+            icon="tune",
+            active_icon="close",
+            label="",
+            description="Show or hide the controls",
+            size="small",
+            css_classes=[keep],
+            margin=(4, 4),
+            styles={**overlay, "z-index": "3"},
+            visible=self.param.show_widgets,
+        )
+        dismiss = DrawerDismiss(open=self.param.drawer_open, keep=keep)
+        # Both close the drawer from the browser.
+        for closer in (drawer, dismiss):
+            closer.param.watch(self._on_drawer_open, "open")
+        return pn.Column(
+            plot,
+            drawer,
+            toggle,
+            dismiss,
+            styles={"position": "relative"},
+            **params,
+        )
+
+    @property
+    def _collapses(self) -> bool:
+        # The drawer already covers the plot, so only side controls collapse.
+        return self.collapsible and self.controls == "side"
+
+    def _on_drawer_open(self, event: param.parameterized.Event) -> None:
+        self.drawer_open = event.new
 
     def _layout(self) -> dict[str, dict[str, Any]]:
+        if self.controls == "drawer":
+            # The controls scroll inside the drawer.
+            controls = dict(
+                elevation=0,
+                sizing_mode="stretch_width",
+                sx={"backgroundColor": "transparent"},
+            )
+            if self.sizing_mode == "stretch_both":
+                size = dict(sizing_mode="stretch_both", min_width=self.width)
+            elif self.responsive:
+                size = dict(
+                    sizing_mode="stretch_width",
+                    min_width=self.width,
+                    height=self.height,
+                )
+            else:
+                size = dict(width=self.width, height=self.height)
+            return {
+                "controls": controls,
+                "plot": dict(sizing_mode="stretch_both"),
+                "row": size,
+            }
+        framed = dict(elevation=1 if self.framed else 0)
         if self.sizing_mode == "stretch_both":
             return {
                 # The Paper scrolls itself, so its shadow isn't clipped.
                 "controls": dict(
+                    **framed,
                     width=self._controls_width,
                     sizing_mode="stretch_height",
                     sx={"overflowY": "auto"},
+                    visible=self.param.show_widgets,
                 ),
                 "plot": dict(sizing_mode="stretch_both"),
                 # Panel would count the controls in the minimum even when hidden.
@@ -956,17 +1133,19 @@ class ManifoldMap(pn.viewable.Viewer):
         # Collapsing adds the controls' width back, so it has to be fixed then.
         width = (
             dict(width=self._controls_width)
-            if self.collapsible
+            if self._collapses
             else dict(sizing_mode="stretch_width", max_width=self._controls_width)
         )
         return {
-            "controls": dict(**width, min_height=590),
+            "controls": dict(
+                **framed, **width, min_height=590, visible=self.param.show_widgets
+            ),
             "plot": {},
             "row": dict(height_policy="auto"),
         }
 
     def _on_plot_size(self, width: int | None = None, **_: object) -> None:
-        if not self.collapsible or not width:
+        if not self._collapses or not width:
             return
         # Opening the controls narrows the plot by their width, so this stays
         # the same when they are toggled and only changes with the container.
